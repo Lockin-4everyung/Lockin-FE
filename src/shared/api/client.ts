@@ -41,23 +41,21 @@ export function refreshSession(expectedVersion = sessionVersion(), failedAccessT
     const session = await getSession();
     if (!session || expectedVersion !== sessionVersion()) throw authRequired();
     if (failedAccessToken && session.accessToken !== failedAccessToken) return session;
-    try {
-      const { response, body } = await fetchJson(apiUrl + '/auth/refresh', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: session.refreshToken }),
-      });
-      if (!response.ok) throw responseError(response, body);
-      const tokens = body as AuthTokens;
-      if (!tokens?.accessToken || !tokens.refreshToken || !tokens.user) {
-        throw new ApiError(response.status, 'INTERNAL_ERROR', 'Invalid refresh response');
-      }
-      if (!await replaceSession(session.refreshToken, tokens)) throw authRequired();
-      return tokens;
-    } catch (error) {
-      await clearAll(session.refreshToken);
-      throw error;
+    const { response, body } = await fetchJson(apiUrl + '/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: session.refreshToken }),
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) await clearAll(session.refreshToken);
+      throw responseError(response, body);
     }
+    const tokens = body as AuthTokens;
+    if (!tokens?.accessToken || !tokens.refreshToken || !tokens.user) {
+      throw new ApiError(response.status, 'INTERNAL_ERROR', 'Invalid refresh response');
+    }
+    if (!await replaceSession(session.refreshToken, tokens)) throw authRequired();
+    return tokens;
   })().finally(() => {
     if (refreshFlight?.promise === promise) refreshFlight = undefined;
   });

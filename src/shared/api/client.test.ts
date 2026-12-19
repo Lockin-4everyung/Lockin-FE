@@ -115,3 +115,17 @@ test('failed refresh clears the session and emits logout', async () => {
     unsubscribe();
   }
 });
+
+test('network error during refresh keeps the current session', async () => {
+  await saveSession(tokens);
+  const listener = jest.fn();
+  const unsubscribe = onSessionCleared(listener);
+  mockFetch.mockResolvedValueOnce(reply(401)).mockRejectedValueOnce(new Error('offline'));
+  try {
+    await expect(apiRequest('/me')).rejects.toMatchObject({ code: 'NETWORK' });
+    expect(await getSession()).toMatchObject({ accessToken: 'old-access', refreshToken: 'old-refresh' });
+    expect(listener).not.toHaveBeenCalled();
+  } finally {
+    unsubscribe();
+  }
+});
