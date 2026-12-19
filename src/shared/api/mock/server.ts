@@ -1,8 +1,11 @@
 import type { Commitment, Create, Invitation, ScheduleItem, Update } from '@/features/commitments/data';
+import { availableOutcome, checkInWindow } from '@/features/commitments/domain';
 import { sessionColors } from '@/shared/ui/theme';
 
 const at = (day: number, time: string) => '2026-11-' + day + 'T' + time + ':00+07:00';
-const offset = Date.parse(at(12, '15:20')) - Date.now();
+const configured = Date.parse(process.env.EXPO_PUBLIC_MOCK_NOW ?? '');
+const initial = Number.isFinite(configured) ? configured : Date.parse(at(12, '15:20'));
+const offset = initial - Date.now();
 const now = () => new Date(Date.now() + offset).toISOString();
 export const user = { id: 'an', email: 'minhan.nguyen@gmail.com', displayName: 'Minh An', createdAt: now() };
 const friends = ['baongoc.tran@gmail.com', 'khanhlinh.le@gmail.com', 'quochuy.pham@gmail.com'];
@@ -53,19 +56,63 @@ for (const [day, start, end, purpose, color, creator, cancelled] of samples) {
     color: sessionColors[color], inviteeEmails: friends }, creator, cancelled);
 }
 
+const main = records.get('1')!;
+if (initial >= Date.parse(at(12, '15:40'))) {
+  const [ngoc, linh, huy] = main.invitations!;
+  ngoc.effectiveStatus = linh.effectiveStatus = 'accepted';
+  huy.effectiveStatus = 'declined';
+  main.roster.push(
+    { membershipId: ngoc.membershipId, userId: 'ngoc', displayName: 'Bảo Ngọc', role: 'invitee' },
+    { membershipId: linh.membershipId, userId: 'linh', displayName: 'Khánh Linh', role: 'invitee' },
+  );
+  // Earlier starts leave Minh An unchecked for the on-time and late demo flows.
+  if (initial >= Date.parse(at(12, '19:45'))) {
+    main.roster[0].checkIn = { classification: 'on_time', confirmedAt: at(12, '19:28') };
+  }
+}
+
+function refresh(record: Commitment, timestamp: number) {
+  if (record.effectiveStatus === 'cancelled') return;
+  const start = Date.parse(record.startsAt);
+  const end = Date.parse(record.endsAt);
+  record.effectiveStatus = timestamp < start ? 'scheduled' : timestamp < end ? 'active' : 'ended';
+  if (timestamp >= start) {
+    for (const invite of record.invitations ?? []) {
+      if (invite.effectiveStatus === 'pending') invite.effectiveStatus = 'expired';
+    }
+  }
+  if (record !== main || record.version !== 1) return;
+  for (const member of record.roster) {
+    if (member.userId === 'ngoc' && timestamp >= Date.parse(at(12, '19:31'))) {
+      member.checkIn = { classification: 'on_time', confirmedAt: at(12, '19:31') };
+      if (timestamp >= end) member.outcome = { value: 'completed', reportedAt: at(12, '21:00') };
+    }
+    if (member.userId === 'linh' && timestamp >= Date.parse(at(12, '19:42'))) {
+      member.checkIn = { classification: 'late', confirmedAt: at(12, '19:42') };
+    }
+  }
+}
+
 function schedule(params: URLSearchParams) {
   const items: ScheduleItem[] = [];
+  const timestamp = Date.parse(now());
   for (const record of records.values()) {
+    refresh(record, timestamp);
     const { id, creatorId, purpose, startsAt, endsAt, color, version, effectiveStatus, myRole } = record;
-    const history = effectiveStatus === 'cancelled' || Date.parse(endsAt) <= Date.parse(now());
+    const history = effectiveStatus === 'cancelled' || effectiveStatus === 'ended';
     const scope = params.get('scope');
     if ((scope === 'upcoming' && history) || (scope === 'history' && !history)) continue;
     if (params.has('status') && effectiveStatus !== params.get('status')) continue;
     if (!purpose.toLowerCase().includes((params.get('q') ?? '').toLowerCase())) continue;
-    if (params.has('filter')) continue; // The sample has no completed sessions.
+    const me = record.roster.find(m => m.userId === user.id)!;
+    const ended = effectiveStatus === 'ended';
+    const attendanceState = me.checkIn ? 'confirmed' : ended ? 'not_confirmed' : 'pending';
+    const outcomeState = me.outcome?.value ?? (ended ? 'unconfirmed' : 'pending');
+    const filter = params.get('filter');
+    if (filter && filter !== attendanceState && filter !== outcomeState) continue;
     items.push({ id, creatorId, purpose, startsAt, endsAt, displayTimezone, color, version, effectiveStatus, myRole,
       acceptedCount: effectiveStatus === 'cancelled' ? null : record.roster.length,
-      attendanceState: 'pending', outcomeState: 'pending' });
+      myCheckIn: me.checkIn, myOutcome: me.outcome, attendanceState, outcomeState });
   }
   items.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   if (params.get('scope') === 'history') items.reverse();
@@ -98,9 +145,28 @@ export function mockRequest(url: string, init?: RequestInit) {
   const [, resource, id, action, invitationId, resend] = path.split('/');
   const record = records.get(id);
   if (resource !== 'commitments' || !record) return reply({ code: 'NOT_FOUND' }, 404);
+  const timestamp = Date.parse(headers['X-Server-Time']);
+  refresh(record, timestamp);
   if (init?.method === 'GET') return reply({ ...record, serverNow: now() });
-  if (record.myRole !== 'creator') return reply({ code: 'FORBIDDEN' }, 403);
   if (record.effectiveStatus === 'cancelled') return reply({ code: 'SESSION_CANCELLED' }, 409);
+  if (init?.method === 'POST' && (action === 'check-in' || action === 'outcome')) {
+    const me = record.roster.find(m => m.userId === user.id);
+    if (!me) return reply({ code: 'NOT_FOUND' }, 404);
+    const end = Date.parse(record.endsAt);
+    if (action === 'check-in') {
+      if (me.checkIn) return reply(me.checkIn);
+      const classification = checkInWindow(Date.parse(record.startsAt), end, timestamp);
+      if (classification === 'early' || classification === 'ended') return reply({ code: 'WINDOW_CLOSED' }, 409);
+      me.checkIn = { classification, confirmedAt: headers['X-Server-Time'] };
+      return reply(me.checkIn);
+    }
+    if (body.value !== 'completed' && body.value !== 'left_early') return reply({ code: 'VALIDATION_ERROR' }, 400);
+    if (me.outcome) return me.outcome.value === body.value ? reply(me.outcome) : reply({ code: 'REQUEST_CONFLICT' }, 409);
+    if (availableOutcome(me, end, timestamp) !== body.value) return reply({ code: 'WINDOW_CLOSED' }, 409);
+    me.outcome = { value: body.value, reportedAt: headers['X-Server-Time'] };
+    return reply(me.outcome);
+  }
+  if (record.myRole !== 'creator') return reply({ code: 'FORBIDDEN' }, 403);
   if (action === 'invitations' && resend === 'resend') {
     const invite = record.invitations?.find(i => i.id === invitationId);
     if (!invite) return reply({ code: 'NOT_FOUND' }, 404);
@@ -123,6 +189,8 @@ export function mockRequest(url: string, init?: RequestInit) {
     Object.assign(record, fields);
     const emails = inviteeEmails ?? record.invitations!.map(i => i.targetEmail);
     record.invitations = invitations(emails, record.startsAt, record.invitations);
+    record.roster = record.roster.filter(m => m.role === 'creator' ||
+      record.invitations?.some(i => i.membershipId === m.membershipId));
   } else return reply({ code: 'NOT_FOUND' }, 404);
   record.version++;
   return reply({ ...record, serverNow: now() });

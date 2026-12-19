@@ -2,18 +2,18 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { setStringAsync } from 'expo-clipboard';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Share, View } from 'react-native';
-import { ApiError, serverNow } from '@/shared/api/client';
+import { useAuth } from '@/features/auth/AuthContext';
+import { ApiError } from '@/shared/api/client';
 import { errorMessage } from '@/shared/domain/errors';
-import { getSession } from '@/shared/storage/session';
 import { Badge, Button, Group, Row, Screen, Text, Toast, colors, radius, spacing } from '@/shared/ui';
 import { CommitmentForm } from './CommitmentForm';
 import { cancelCommitment, detailQuery, resendInvitation, type Commitment, type Invitation } from './data';
-import { dayLabel, invitees, time } from './domain';
+import { dayLabel, fiveMinutes, invitees, time } from './domain';
+import { Attendance, MyResult, ParticipationActions, Result, Timer, useSessionTime } from './Participation';
 import { Header, Sheet, styles, useCommand } from './ui';
 
-const statuses = { scheduled: 'Sắp diễn ra', active: 'Đang diễn ra', ended: 'Đã kết thúc', cancelled: 'Đã hủy' };
 const labels = { pending: 'Chưa trả lời', accepted: 'Đã nhận lời', declined: 'Đã từ chối', expired: 'Hết hạn', revoked: 'Đã thu hồi' };
 
 async function share(url: string) {
@@ -79,16 +79,17 @@ export function DetailScreen() {
   const { id, sent } = useLocalSearchParams<{ id: string; sent?: string }>();
   const [showSent, setShowSent] = useState(sent === '1');
   const [form, setForm] = useState<Commitment>();
-  const [self, setSelf] = useState<string>();
+  const self = useAuth().session?.user.id;
   const enabled = useIsFocused() && !form;
   const client = useQueryClient();
   const query = detailQuery(id);
   const detail = useQuery({ ...query, enabled, refetchInterval: 15_000 });
   const data = detail.data;
   const guestKey = ['previous-invitations', id];
-  useEffect(() => {
-    getSession().then(session => setSelf(session?.user.id)).catch(() => Toast('Không đọc được phiên đăng nhập'));
-  }, []);
+  const start = Date.parse(data?.startsAt ?? '');
+  const end = Date.parse(data?.endsAt ?? '');
+  const cancelled = data?.effectiveStatus === 'cancelled';
+  const now = useSessionTime(enabled && !cancelled, start, end);
   const cancel = useCommand<Commitment>(result => {
     // After cancellation the API no longer distinguishes earlier removals from newly revoked invites.
     if (data) client.setQueryData(guestKey, invitees(data));
@@ -111,12 +112,16 @@ export function DetailScreen() {
   );
 
   const creator = data.myRole === 'creator';
-  const cancelled = data.effectiveStatus === 'cancelled';
-  const opens = Date.parse(data.startsAt) - 300_000;
-  const now = +serverNow();
-  const editable = creator && !cancelled && now < opens;
-  const url = creator && !cancelled && now < Date.parse(data.startsAt) && data.inviteUrl;
-  const invitations = creator ? invitees(data) : [];
+  const me = data.roster.find(m => m.userId === self);
+  const ended = !cancelled && now >= end;
+  const active = !cancelled && now >= start && !ended;
+  const showAttendance = !cancelled && now >= start - 2 * fiveMinutes;
+  const editable = creator && !cancelled && now < start - fiveMinutes;
+  const url = creator && !cancelled && now < start && data.inviteUrl;
+  const guests = creator && !cancelled && now < start ? invitees(data) : [];
+  const invitations = guests.filter(i => i.effectiveStatus !== 'accepted');
+  const count = data.roster.filter(m => m.checkIn).length;
+  const roster = ended ? data.roster.filter(m => m !== me) : data.roster;
   const busy = cancel.busy || resend.busy;
   function confirmCancel() {
     Alert.alert('Hủy buổi học này?', 'Mọi người sẽ được báo buổi học đã hủy.', [
@@ -127,7 +132,7 @@ export function DetailScreen() {
 
   return (
     <Screen>
-      <Header title="Chi tiết buổi học" onBack={back} action={editable &&
+      <Header title={ended ? 'Kết quả buổi học' : 'Chi tiết buổi học'} onBack={back} action={editable &&
         <Pressable accessibilityRole="button" style={styles.link} disabled={busy} onPress={() => setForm(data)}>
           <Text color="primary" variant="bodyStrong">Sửa</Text>
         </Pressable>} />
@@ -137,32 +142,47 @@ export function DetailScreen() {
           <Text variant="titleScreen">{data.purpose}</Text>
           <Text variant="titleSection" color={cancelled ? 'neutral' : 'primaryPressed'}>{time(data.startsAt)}–{time(data.endsAt)}</Text>
           <Text variant="secondary" color="neutral">{dayLabel(data.startsAt, now)}</Text>
-          <Badge label={statuses[data.effectiveStatus]} icon={cancelled ? 'remove-circle-outline' : 'calendar-outline'} />
+          {cancelled ? <Badge label="Đã hủy" icon="remove-circle-outline" />
+            : me?.outcome?.value === 'left_early' ? <Text color="warning">Bạn đã rời lúc {time(me.outcome.reportedAt)}</Text>
+            : active ? <>
+              <Badge label="Đang diễn ra" icon="timer-outline" color="primary" />
+              <Timer start={start} end={end} now={now} />
+            </> : ended ? <Badge label="Đã kết thúc" icon="calendar-outline" />
+            : showAttendance ? <Text color="primary" variant="secondary">Bắt đầu sau {Math.ceil((start - now) / 60_000)} phút</Text>
+            : <Badge label="Sắp diễn ra" icon="calendar-outline" />}
+          {(detail.isError || detail.isPaused) && <Text variant="secondary" color="warning">Chưa cập nhật từ {time(data.serverNow)}</Text>}
         </View>
-        <View style={[styles.line, { marginBottom: 8 }]}>
-          <Text variant="titleSection" style={styles.grow}>Thành viên</Text>
-          {creator && !cancelled && <Text variant="secondary" color="textMuted">{data.roster.length}/{invitations.length + 1} đã nhận lời</Text>}
-        </View>
-        <Group>
-          {data.roster.map((member, index) => {
-            const name = member.displayName || (member.role === 'creator' ? 'Người tạo' : 'Thành viên');
-            const initials = name.split(/\s+/).slice(-2).map(word => word[0]).join('').toUpperCase();
-            return (
-              <Row key={member.membershipId} separator={index < data.roster.length - 1 || !!invitations.length} separatorInset={62}>
-                <View style={[styles.avatar, { backgroundColor: colors.primarySoft }]}><Text color="primary" variant="secondaryStrong">{initials}</Text></View>
-                <View style={{ flex: 1, marginLeft: 10, gap: 3 }}>
-                  <Text>{name}{member.userId === self ? ' (bạn)' : ''}</Text>
-                  {!cancelled && <Badge label="Đã nhận lời" icon="checkmark-circle" color="success" />}
-                </View>
-              </Row>
-            );
-          })}
-          {!cancelled && invitations.map((item, i) => <InvitationRow key={item.id} item={item} separator={i < invitations.length - 1}
-            onResend={busy ? undefined : () => resend.submit(async key => {
-              await resendInvitation(id, item.id, key);
-              return item.targetEmail;
-            })} />)}
-        </Group>
+        {me && !cancelled && (ended || me.outcome) && <MyResult member={me} />}
+        {roster.length > 0 && <>
+          <View style={[styles.line, { marginBottom: 8 }]}>
+            <Text variant="titleSection" style={styles.grow}>Thành viên</Text>
+            {showAttendance ? <Text variant="secondary" color="textMuted">{count}/{data.roster.length} đã điểm danh</Text>
+              : creator && !cancelled && <Text variant="secondary" color="textMuted">{data.roster.length}/{guests.length + 1} đã nhận lời</Text>}
+          </View>
+          <Group>
+            {roster.map((member, index) => {
+              const name = member.displayName || (member.role === 'creator' ? 'Người tạo' : 'Thành viên');
+              const initials = name.split(/\s+/).slice(-2).map(word => word[0]).join('').toUpperCase();
+              return (
+                <Row key={member.membershipId} separator={index < roster.length - 1 || !!invitations.length} separatorInset={62}>
+                  <View style={[styles.avatar, { backgroundColor: colors.primarySoft }]}><Text color="primary" variant="secondaryStrong">{initials}</Text></View>
+                  <View style={{ flex: 1, marginLeft: 10, gap: 3 }}>
+                    <Text>{name}{member.userId === self ? ' (bạn)' : ''}</Text>
+                    {showAttendance ? <View style={[styles.line, { flexWrap: 'wrap', rowGap: 3 }]}>
+                      <Attendance checkIn={member.checkIn} />
+                      {(ended || member.outcome) && <Result member={member} />}
+                    </View> : !cancelled && <Badge label="Đã nhận lời" icon="checkmark-circle" color="success" />}
+                  </View>
+                </Row>
+              );
+            })}
+            {!cancelled && invitations.map((item, i) => <InvitationRow key={item.id} item={item} separator={i < invitations.length - 1}
+              onResend={busy ? undefined : () => resend.submit(async key => {
+                await resendInvitation(id, item.id, key);
+                return item.targetEmail;
+              })} />)}
+          </Group>
+        </>}
         {(url || editable) && <Group>
           {!!url && <Row separator={editable} onPress={() => share(url)}>
             <Ionicons name="share-social-outline" size={22} color={colors.primary} />
@@ -173,12 +193,12 @@ export function DetailScreen() {
           </Row>}
         </Group>}
       </ScrollView>
-      {(!cancelled || creator) && <View style={styles.footer}>
-        {cancelled ? <Button title="Tạo lại buổi học" onPress={() => setForm({
+      {cancelled && creator && <View style={styles.footer}>
+        <Button title="Tạo lại buổi học" onPress={() => setForm({
           ...data, invitations: client.getQueryData<Invitation[]>(guestKey) ?? data.invitations,
         })} />
-          : <Button disabled title={'Điểm danh lúc ' + time(opens)} />}
       </View>}
+      {!cancelled && me && <ParticipationActions id={id} member={me} start={start} end={end} now={now} />}
       {showSent && creator && !cancelled && <SentSheet data={data} close={() => setShowSent(false)} />}
       {form && <CommitmentForm source={form} close={() => setForm(undefined)} />}
       {cancel.errorSheet}

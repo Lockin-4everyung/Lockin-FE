@@ -1,9 +1,30 @@
 import { command } from './data';
-import { dayLabel, emailError, initialTimes, moveStart, time } from './domain';
+import { availableOutcome, checkInWindow, countdown, dayLabel, emailError, initialTimes, moveStart, time } from './domain';
 
 jest.mock('@/shared/api/client', () => ({
   createIdempotencyKey: jest.fn().mockReturnValueOnce('first').mockReturnValueOnce('next'),
 }));
+
+const start = Date.parse('2026-11-12T19:30:00+07:00');
+const end = Date.parse('2026-11-12T21:00:00+07:00');
+
+test('check-in opens five minutes before start, includes the deadline and excludes the end', () => {
+  expect(checkInWindow(start, end, start - 300_001)).toBe('early');
+  expect(checkInWindow(start, end, start - 300_000)).toBe('on_time');
+  expect(checkInWindow(start, end, start + 300_000)).toBe('on_time');
+  expect(checkInWindow(start, end, start + 300_001)).toBe('late');
+  expect(checkInWindow(start, end, end - 1)).toBe('late');
+  expect(checkInWindow(start, end, end)).toBe('ended');
+  expect(countdown(end - start - 15 * 60_000)).toBe('1:15:00');
+});
+
+test('only a checked-in member without an outcome may report once, on the correct side of end', () => {
+  const checkIn = { classification: 'late' as const, confirmedAt: '2026-11-12T19:40:00+07:00' };
+  expect(availableOutcome({}, end, end)).toBeNull();
+  expect(availableOutcome({ checkIn }, end, end - 1)).toBe('left_early');
+  expect(availableOutcome({ checkIn }, end, end)).toBe('completed');
+  expect(availableOutcome({ checkIn, outcome: { value: 'left_early', reportedAt: '2026-11-12T20:00:00+07:00' } }, end, end)).toBeNull();
+});
 
 test('moving a start retains the chosen duration, including across midnight in Vietnam', () => {
   const now = Date.parse('2026-11-12T15:20:00+07:00');

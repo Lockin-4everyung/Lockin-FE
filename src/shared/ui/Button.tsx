@@ -4,14 +4,14 @@ import { colors, radius, spacing } from './theme';
 
 type Props = Omit<PressableProps, 'children' | 'style'> & {
   title: string;
-  variant?: 'primary' | 'secondary' | 'danger';
+  variant?: 'primary' | 'secondary' | 'danger' | 'dangerSoft' | 'warning';
   loading?: boolean;
   loadingTitle?: string;
 };
 
 export function Button({ title, variant = 'primary', loading, loadingTitle, disabled, ...props }: Props) {
   const inactive = !!disabled || !!loading;
-  const foreground = disabled ? 'disabledText' : variant === 'secondary' ? 'primary' : 'onPrimary';
+  const foreground = disabled ? 'disabledText' : variant === 'secondary' ? 'primary' : variant === 'dangerSoft' ? 'danger' : 'onPrimary';
   const background = variant === 'secondary' ? colors.neutralSoft : colors[variant];
   return (
     <Pressable

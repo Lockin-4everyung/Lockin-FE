@@ -1,4 +1,4 @@
-import type { Commitment, Create, Update } from './data';
+import type { Commitment, Create, Member, Outcome, Update } from './data';
 
 export const timezone = 'Asia/Ho_Chi_Minh';
 const hour = 3_600_000;
@@ -8,6 +8,25 @@ const weekdays = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ N
 const localDate = (value: string | number) => new Date(new Date(value).getTime() + 7 * hour);
 export const dayKey = (value: string | number) => localDate(value).toISOString().slice(0, 10);
 export const time = (value: string | number) => localDate(value).toISOString().slice(11, 16);
+
+export const fiveMinutes = 300_000;
+
+export function checkInWindow(start: number, end: number, now: number) {
+  if (now >= end) return 'ended';
+  if (now < start - fiveMinutes) return 'early';
+  return now <= start + fiveMinutes ? 'on_time' : 'late';
+}
+
+export function availableOutcome(member: Pick<Member, 'checkIn' | 'outcome'>, end: number, now: number): Outcome | null {
+  if (!member.checkIn || member.outcome) return null;
+  return now < end ? 'left_early' : 'completed';
+}
+
+export function countdown(ms: number) {
+  const seconds = Math.ceil(Math.max(0, ms) / 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return Math.floor(seconds / 3600) + ':' + pad(Math.floor(seconds / 60) % 60) + ':' + pad(seconds % 60);
+}
 
 export function dayLabel(value: string | number, now: number) {
   const date = localDate(value);

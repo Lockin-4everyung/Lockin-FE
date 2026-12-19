@@ -52,6 +52,17 @@ export function cancelCommitment(id: string, idempotencyKey: string) {
   return apiRequest<Commitment>(path(id) + '/cancel', { method: 'POST', idempotencyKey });
 }
 
+export type Member = Commitment['roster'][number];
+export type Outcome = Schema['ReportOutcomeDto']['value'];
+
+export function checkIn(id: string, idempotencyKey: string) {
+  return apiRequest<Schema['CheckInSummaryDto']>(path(id) + '/check-in', { method: 'POST', idempotencyKey });
+}
+
+export function reportOutcome(id: string, value: Outcome, idempotencyKey: string) {
+  return apiRequest<Schema['OutcomeSummaryDto']>(path(id) + '/outcome', { method: 'POST', body: { value }, idempotencyKey });
+}
+
 export function resendInvitation(id: string, invitationId: string, idempotencyKey: string) {
   return apiRequest<Schema['ResendInvitationResponseDto']>(
     path(id) + '/invitations/' + encodeURIComponent(invitationId) + '/resend',

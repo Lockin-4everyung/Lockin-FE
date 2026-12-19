@@ -21,7 +21,9 @@ $env:EXPO_PUBLIC_MOCK = '1'
 npx expo start --android --go --localhost --port 8083
 ```
 
-Metro dùng phiên Minh An trong bộ nhớ và chặn các yêu cầu API của app. Đồng hồ mẫu bắt đầu lúc 15:20 ngày 12/11/2026 theo giờ Việt Nam. Có thể tạo, sửa, hủy và gửi lại lời mời. Không có email thật được gửi. Tải lại toàn bộ app để đặt lại dữ liệu, phiên SecureStore thật vẫn được giữ nguyên.
+Metro dùng phiên Minh An trong bộ nhớ và chặn các yêu cầu API của app. Đồng hồ mẫu bắt đầu lúc 15:20 ngày 12/11/2026 theo giờ Việt Nam. Có thể tạo, sửa, hủy, gửi lại lời mời, điểm danh và báo kết quả. Không có email thật được gửi. Tải lại toàn bộ app để đặt lại dữ liệu, phiên SecureStore thật vẫn được giữ nguyên.
+
+Để thử buổi Giải tích 2 (id `1`), đặt `EXPO_PUBLIC_MOCK_NOW=2026-11-12T19:28:00+07:00` trong `.env.local` rồi tải lại app. Đồng hồ chạy tiếp từ mốc đã chọn. Thay giờ bằng 19:20 để xem nút chưa mở, 19:28 để điểm danh đúng giờ hoặc 19:40 để thử điểm danh trễ. Khi khởi động từ 19:45, Minh An đã điểm danh lúc 19:28 nên có thể rời sớm. Từ 21:00, mở `/commitments/1` để báo học xong. Xóa dòng này để trở lại giờ mặc định.
 
 Để dùng lại backend thật, dừng Metro, chạy `Remove-Item Env:EXPO_PUBLIC_MOCK` rồi khởi động lại Metro. Chỉ bật mock trong môi trường phát triển.
 
