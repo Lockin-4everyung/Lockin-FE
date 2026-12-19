@@ -15,6 +15,8 @@ import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import { warmUp } from '@/shared/api/client';
 import { AuthProvider, useAuth } from '@/features/auth/AuthContext';
+import { ReminderProvider } from '@/features/reminders/ReminderProvider';
+import { ensureReminderChannel } from '@/features/reminders/notifications';
 import { colors } from '@/shared/ui/theme';
 
 void SplashScreen.preventAutoHideAsync();
@@ -35,12 +37,7 @@ export default function RootLayout() {
     const subscription = AppState.addEventListener('change', state => focusManager.setFocused(state === 'active'));
     void warmUp().catch(() => undefined);
     if (Platform.OS === 'android' && !isRunningInExpoGo()) {
-      void import('expo-notifications').then(({ AndroidImportance, setNotificationChannelAsync }) =>
-        setNotificationChannelAsync('study-reminders', {
-          name: 'Nhắc giờ học',
-          importance: AndroidImportance.HIGH,
-        }),
-      ).catch(error => console.warn('Không thể tạo kênh nhắc giờ học', error));
+      void ensureReminderChannel().catch(error => console.warn('Không thể tạo kênh nhắc giờ học', error));
     }
     return () => {
       subscription.remove();
@@ -53,7 +50,9 @@ export default function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <StatusBar style="dark" />
       <AuthProvider>
-        <RootNavigator />
+        <ReminderProvider>
+          <RootNavigator />
+        </ReminderProvider>
       </AuthProvider>
     </QueryClientProvider>
   );

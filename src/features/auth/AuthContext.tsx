@@ -27,11 +27,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
-    const unsubscribe = onSessionCleared(() => {
+    const unsubscribe = onSessionCleared(({ pendingInvite }) => {
       queryClient.clear();
       setSession(null);
       setOnboarding(false);
-      setPendingInvite(null);
+      setPendingInvite(pendingInvite ?? null);
       setResetKey(key => key + 1);
     });
     void Promise.all([

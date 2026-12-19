@@ -22,7 +22,7 @@ function invitations(emails: string[], expiresAt: string, previous: Invitation[]
   });
 }
 
-function create({ inviteeEmails, ...fields }: Create, creator = user.displayName, cancelled = false) {
+function create({ inviteeEmails, ...fields }: Create, creator = user.displayName, cancelled = false, accepted = true) {
   const id = String(++sequence);
   const mine = creator === user.displayName;
   const creatorId = mine ? user.id : creator;
@@ -34,7 +34,7 @@ function create({ inviteeEmails, ...fields }: Create, creator = user.displayName
   if (mine) {
     record.invitations = invitations(inviteeEmails, fields.startsAt);
     record.inviteUrl = 'lockin://invite/demo-' + id;
-  } else {
+  } else if (accepted) {
     record.roster.push({ userId: user.id, membershipId: user.id, displayName: user.displayName, role: 'invitee' });
   }
   records.set(id, record);
@@ -54,6 +54,18 @@ const displayTimezone = 'Asia/Ho_Chi_Minh';
 for (const [day, start, end, purpose, color, creator, cancelled] of samples) {
   create({ purpose, startsAt: at(day, start), endsAt: at(day, end), displayTimezone,
     color: sessionColors[color], inviteeEmails: friends }, creator, cancelled);
+}
+
+const incoming = create({ purpose: 'Luyện đề TOEIC Reading', startsAt: at(13, '20:00'), endsAt: at(13, '21:30'),
+  displayTimezone, color: sessionColors.purple, inviteeEmails: [] }, 'Quốc Huy', false, false);
+let pendingIncoming = true;
+const hasPendingInvite = () => pendingIncoming && Date.parse(now()) < Date.parse(incoming.startsAt);
+
+for (const [day, purpose, value] of [[10, 'Ôn Giải tích 2 – chương 2', 'completed'], [11, 'Bài tập Vật lý', 'left_early']] as const) {
+  const record = create({ purpose, startsAt: at(day, '19:00'), endsAt: at(day, '20:00'), displayTimezone,
+    color: sessionColors.blue, inviteeEmails: [] });
+  record.roster[0].checkIn = { classification: 'on_time', confirmedAt: at(day, '18:58') };
+  record.roster[0].outcome = { value, reportedAt: at(day, value === 'completed' ? '20:00' : '19:30') };
 }
 
 const main = records.get('1')!;
@@ -97,6 +109,8 @@ function schedule(params: URLSearchParams) {
   const items: ScheduleItem[] = [];
   const timestamp = Date.parse(now());
   for (const record of records.values()) {
+    const me = record.roster.find(m => m.userId === user.id);
+    if (!me) continue;
     refresh(record, timestamp);
     const { id, creatorId, purpose, startsAt, endsAt, color, version, effectiveStatus, myRole } = record;
     const history = effectiveStatus === 'cancelled' || effectiveStatus === 'ended';
@@ -104,7 +118,6 @@ function schedule(params: URLSearchParams) {
     if ((scope === 'upcoming' && history) || (scope === 'history' && !history)) continue;
     if (params.has('status') && effectiveStatus !== params.get('status')) continue;
     if (!purpose.toLowerCase().includes((params.get('q') ?? '').toLowerCase())) continue;
-    const me = record.roster.find(m => m.userId === user.id)!;
     const ended = effectiveStatus === 'ended';
     const attendanceState = me.checkIn ? 'confirmed' : ended ? 'not_confirmed' : 'pending';
     const outcomeState = me.outcome?.value ?? (ended ? 'unconfirmed' : 'pending');
@@ -134,17 +147,35 @@ export function mockRequest(url: string, init?: RequestInit) {
   if (path === '/health') return reply({ status: 'ok' });
   if (path === '/me' && init?.method === 'GET') return reply(user);
   if (path === '/schedule') return reply(schedule(new URLSearchParams(query)));
+  const { purpose, startsAt, endsAt } = incoming;
+  const preview = { inviterName: incoming.creatorId, purpose, startsAt, endsAt, displayTimezone };
   if (path === '/me/invitations') {
-    return reply({ serverNow: now(), items: [{
-      id: 'toeic', inviterName: 'Quốc Huy', purpose: 'Luyện đề TOEIC Reading', displayTimezone,
-      startsAt: at(13, '20:00'), endsAt: at(13, '21:30'), expiresAt: at(13, '20:00'), status: 'pending',
-    }] });
+    return reply({ serverNow: now(), items: hasPendingInvite() ? [{
+      ...preview, id: incoming.id, expiresAt: startsAt, status: 'pending',
+    }] : [] });
   }
   const body = JSON.parse(String(init?.body ?? '{}'));
+  if (path.startsWith('/invitations/by-token/')) {
+    if (hasPendingInvite()) {
+      if (path === '/invitations/by-token/toeic' && init?.method === 'GET') {
+        return reply({ ...preview, policy: { respondBefore: startsAt } });
+      }
+      if (path === '/invitations/by-token/toeic/respond' && init?.method === 'POST') {
+        const { action } = body;
+        if (action !== 'accept' && action !== 'decline') return reply({ code: 'VALIDATION_ERROR' }, 400);
+        if (action === 'accept') incoming.roster.push({
+          userId: user.id, membershipId: user.id, displayName: user.displayName, role: 'invitee', respondedAt: now(),
+        });
+        pendingIncoming = false;
+        return reply({ commitmentId: incoming.id, response: action === 'accept' ? 'accepted' : 'declined', respondedAt: now() });
+      }
+    }
+    return reply({ code: 'INVITE_UNAVAILABLE' }, 404);
+  }
   if (path === '/commitments' && init?.method === 'POST') return reply(create(body));
   const [, resource, id, action, invitationId, resend] = path.split('/');
   const record = records.get(id);
-  if (resource !== 'commitments' || !record) return reply({ code: 'NOT_FOUND' }, 404);
+  if (resource !== 'commitments' || !record?.roster.some(member => member.userId === user.id)) return reply({ code: 'NOT_FOUND' }, 404);
   const timestamp = Date.parse(headers['X-Server-Time']);
   refresh(record, timestamp);
   if (init?.method === 'GET') return reply({ ...record, serverNow: now() });

@@ -3,6 +3,7 @@ import { onlineManager, useQuery } from '@tanstack/react-query';
 import { router, useIsFocused } from 'expo-router';
 import { useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
+import { parseInviteToken } from '@/features/invitations';
 import { serverNow } from '@/shared/api/client';
 import { Badge, Button, Group, Row, Screen, Text, colors, radius, sessionColors, spacing } from '@/shared/ui';
 import { detailQuery, listPendingInvitations, listSchedule, upcomingQuery, type ScheduleItem } from '../commitments/data';
@@ -18,7 +19,7 @@ function Creator({ item }: { item: ScheduleItem }) {
 
 function InviteLink({ close }: { close: () => void }) {
   const [input, setInput] = useState('');
-  const token = input.trim().match(/^(?:lockin:\/\/invite\/)?([\w-]+)$/)?.[1];
+  const token = parseInviteToken(input);
   function open() {
     if (!token) return;
     close();

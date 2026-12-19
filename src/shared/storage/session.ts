@@ -1,11 +1,12 @@
 import * as SecureStore from 'expo-secure-store';
 import type { components } from '@/shared/api/schema';
-import { clearPendingInvite } from './pendingInvite';
+import { clearPendingInvite, savePendingInvite } from './pendingInvite';
 
 export type Session = Pick<components['schemas']['AuthTokensDto'], 'accessToken' | 'refreshToken' | 'user'>;
 
 const key = 'lockin.session';
-const clearedListeners = new Set<() => void>();
+type ClearedSession = { userId?: string; pendingInvite?: string };
+const clearedListeners = new Set<(event: ClearedSession) => void>();
 let queue: Promise<unknown> = Promise.resolve();
 let generation = 0;
 
@@ -57,20 +58,22 @@ export function updateSessionUser(user: Session['user']) {
   });
 }
 
-export function clearAll(expectedRefreshToken?: string) {
+export function clearAll(expectedRefreshToken?: string, pendingInvite?: string) {
   return serialize(async () => {
-    if (expectedRefreshToken && (await read())?.refreshToken !== expectedRefreshToken) return;
+    const session = await read();
+    if (expectedRefreshToken && session?.refreshToken !== expectedRefreshToken) return;
     await SecureStore.deleteItemAsync(key);
     generation += 1;
     try {
-      await clearPendingInvite();
+      if (pendingInvite) await savePendingInvite(pendingInvite);
+      else await clearPendingInvite();
     } finally {
-      clearedListeners.forEach(listener => listener());
+      clearedListeners.forEach(listener => listener({ userId: session?.user.id, pendingInvite }));
     }
   });
 }
 
-export function onSessionCleared(listener: () => void) {
+export function onSessionCleared(listener: (event: ClearedSession) => void) {
   clearedListeners.add(listener);
   return () => { clearedListeners.delete(listener); };
 }

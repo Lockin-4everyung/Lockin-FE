@@ -89,7 +89,6 @@ export function ParticipationActions({ id, member, start, end, now }: Props) {
     }));
     void client.invalidateQueries({ queryKey });
     void client.invalidateQueries({ queryKey: ['schedule'] });
-    void client.invalidateQueries({ queryKey: ['history'] });
   }, code => {
     Toast(code === 'WINDOW_CLOSED' && member.checkIn ? 'Đã quá giờ báo kết quả này' : errorMessage(code));
     void client.invalidateQueries({ queryKey });

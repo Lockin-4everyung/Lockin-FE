@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Keyboard, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { useReminderPrompt } from '@/features/reminders';
 import { serverNow } from '@/shared/api/client';
 import { errorMessage } from '@/shared/domain/errors';
 import { Button, Group, Row, Screen, Text, Toast, colors, radius, sessionColors } from '@/shared/ui';
@@ -28,6 +29,7 @@ type Props = { close: () => void; source?: Commitment };
 export function CommitmentForm({ close, source }: Props) {
   const edit = source?.effectiveStatus === 'cancelled' ? undefined : source;
   const client = useQueryClient();
+  const { offerReminder } = useReminderPrompt();
   const schedule = useQuery({ ...upcomingQuery, enabled: false });
   const now = +serverNow();
   const [initial] = useState(() => edit
@@ -50,7 +52,10 @@ export function CommitmentForm({ close, source }: Props) {
     void client.invalidateQueries({ queryKey: ['schedule'] });
     close();
     if (edit) Toast('Đã lưu');
-    else router.push({ pathname: '/commitments/[id]', params: { id: result.id, sent: '1' } });
+    else {
+      router.push({ pathname: '/commitments/[id]', params: { id: result.id, sent: '1' } });
+      void offerReminder(result.startsAt);
+    }
   }, !edit ? undefined : code => {
     if (code === 'VERSION_CONFLICT' || code === 'WINDOW_CLOSED') {
       void client.invalidateQueries({ queryKey: detailQuery(edit.id).queryKey });
