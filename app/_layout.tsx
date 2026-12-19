@@ -7,11 +7,12 @@ import {
 } from '@expo-google-fonts/inter';
 import NetInfo from '@react-native-community/netinfo';
 import { QueryClient, QueryClientProvider, focusManager, onlineManager } from '@tanstack/react-query';
+import { isRunningInExpoGo } from 'expo';
 import { Stack, router } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { warmUp } from '@/shared/api/client';
 import { AuthProvider, useAuth } from '@/features/auth/AuthContext';
 import { colors } from '@/shared/ui/theme';
@@ -33,6 +34,14 @@ export default function RootLayout() {
     focusManager.setFocused(AppState.currentState === 'active');
     const subscription = AppState.addEventListener('change', state => focusManager.setFocused(state === 'active'));
     void warmUp().catch(() => undefined);
+    if (Platform.OS === 'android' && !isRunningInExpoGo()) {
+      void import('expo-notifications').then(({ AndroidImportance, setNotificationChannelAsync }) =>
+        setNotificationChannelAsync('study-reminders', {
+          name: 'Nhắc giờ học',
+          importance: AndroidImportance.HIGH,
+        }),
+      ).catch(error => console.warn('Không thể tạo kênh nhắc giờ học', error));
+    }
     return () => {
       subscription.remove();
     };

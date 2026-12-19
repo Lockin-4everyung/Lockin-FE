@@ -12,6 +12,27 @@ Chạy npm ci, npm run android, npm run lint, npm run typecheck và npm test.
 
 Đặt EXPO_PUBLIC_API_BASE_URL nếu cần dùng backend khác. Mặc định app sử dụng backend production của LockIn.
 
+## APK Android release trên Windows
+
+Đặt `ANDROID_HOME` trỏ tới Android SDK và `JAVA_HOME` trỏ tới JDK trước khi build. Chạy các lệnh sau trong PowerShell tại thư mục dự án.
+
+```powershell
+npm ci
+npm run build:apk
+```
+
+Script tạo lại thư mục `android/` bằng Expo Prebuild, sau đó chạy Gradle `assembleRelease` với tối đa 2 worker. Cấu hình CNG giới hạn độ dài đường dẫn object của CMake trên Windows. APK dùng debug keystore của mẫu Expo để cài thử và mặc định kết nối `https://lockin-backend-mgme.onrender.com`. Chế độ mock chỉ dùng khi chạy Metro ở chế độ phát triển.
+
+Nếu Ninja vẫn báo đường dẫn dài hơn 260 ký tự, chạy build từ một đường dẫn ngắn trên cùng ổ đĩa với dự án. Ví dụ, từ thư mục dự án trên ổ C, tạo junction mới rồi chạy lại script.
+
+```powershell
+New-Item -ItemType Junction -Path C:\lf7 -Target (Get-Location).Path -ErrorAction Stop
+Set-Location C:\lf7
+npm run build:apk
+```
+
+File APK nằm tại `android/app/build/outputs/apk/release/app-release.apk`. Cài lên máy ảo đang chạy bằng `adb install -r android/app/build/outputs/apk/release/app-release.apk`. Nếu có nhiều thiết bị, dùng thêm `adb -s <serial>` cho máy ảo cần cài.
+
 ## Lịch với dữ liệu mẫu trên Android
 
 Mở máy ảo Pixel_8 và chạy trong PowerShell từ thư mục dự án sau khi cài dependencies.

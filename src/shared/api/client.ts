@@ -118,4 +118,5 @@ export async function apiRequest<T>(path: string, options: Options = {}): Promis
 export async function warmUp() {
   const { response, body } = await fetchJson(baseUrl + '/health');
   if (!response.ok) throw responseError(response, body);
+  console.info('GET /health', response.status);
 }
