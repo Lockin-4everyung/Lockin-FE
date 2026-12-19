@@ -56,6 +56,10 @@ for (const [day, start, end, purpose, color, creator, cancelled] of samples) {
     color: sessionColors[color], inviteeEmails: friends }, creator, cancelled);
 }
 
+// Khánh Linh moved this session, so Minh An can still say she cannot come.
+const moved = [...records.values()].find(r => r.purpose === 'Làm bài tập lớn Mạng máy tính')!;
+moved.scheduleChangedAt = at(12, '09:00');
+
 const incoming = create({ purpose: 'Luyện đề TOEIC Reading', startsAt: at(13, '20:00'), endsAt: at(13, '21:30'),
   displayTimezone, color: sessionColors.purple, inviteeEmails: [] }, 'Quốc Huy', false, false);
 let pendingIncoming = true;
@@ -180,6 +184,13 @@ export function mockRequest(url: string, init?: RequestInit) {
   refresh(record, timestamp);
   if (init?.method === 'GET') return reply({ ...record, serverNow: now() });
   if (record.effectiveStatus === 'cancelled') return reply({ code: 'SESSION_CANCELLED' }, 409);
+  if (init?.method === 'POST' && action === 'withdraw') {
+    const me = record.roster.find(m => m.userId === user.id);
+    if (record.myRole === 'creator' || !me) return reply({ code: 'FORBIDDEN' }, 403);
+    if (!record.scheduleChangedAt || timestamp >= Date.parse(record.startsAt)) return reply({ code: 'WINDOW_CLOSED' }, 409);
+    record.roster = record.roster.filter(m => m !== me);
+    return reply({ commitmentId: record.id, response: 'declined', respondedAt: now() });
+  }
   if (init?.method === 'POST' && (action === 'check-in' || action === 'outcome')) {
     const me = record.roster.find(m => m.userId === user.id);
     if (!me) return reply({ code: 'NOT_FOUND' }, 404);
@@ -217,6 +228,9 @@ export function mockRequest(url: string, init?: RequestInit) {
   } else if (init?.method === 'PATCH') {
     const { version, inviteeEmails, ...fields }: Update = body;
     if (version !== record.version) return reply({ code: 'VERSION_CONFLICT' }, 409);
+    if ((fields.startsAt && fields.startsAt !== record.startsAt) || (fields.endsAt && fields.endsAt !== record.endsAt)) {
+      record.scheduleChangedAt = now();
+    }
     Object.assign(record, fields);
     const emails = inviteeEmails ?? record.invitations!.map(i => i.targetEmail);
     record.invitations = invitations(emails, record.startsAt, record.invitations);

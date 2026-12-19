@@ -43,6 +43,15 @@ export function moveStart({ start, end }: { start: number; end: number }, next: 
   return { start: next, end: next + (end > start ? end - start : 90 * 60_000) };
 }
 
+/**
+ * The end picker returns a clock time on the old end date. Use its first occurrence after start,
+ * so 22:00 → 00:30 ends the next day. The same clock time as start stays invalid (end must be after start).
+ */
+export function endAfter(start: number, picked: number) {
+  const day = 24 * hour;
+  return start + ((picked - start) % day + day) % day;
+}
+
 export function emailError(email: string, emails: string[], self: string) {
   if (email.length > 254 || /[,;:<>()[\]"\\]/.test(email) ||
       !/^[^\s@.]+(?:\.[^\s@.]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(email)) {

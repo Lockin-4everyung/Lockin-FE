@@ -1,5 +1,5 @@
 import { command } from './data';
-import { availableOutcome, checkInWindow, countdown, dayLabel, emailError, initialTimes, moveStart, time } from './domain';
+import { availableOutcome, checkInWindow, countdown, dayLabel, emailError, endAfter, initialTimes, moveStart, time } from './domain';
 
 jest.mock('@/shared/api/client', () => ({
   createIdempotencyKey: jest.fn().mockReturnValueOnce('first').mockReturnValueOnce('next'),
@@ -50,4 +50,18 @@ test('retry replays the original key and the next operation has its own key', as
   await expect(run()).resolves.toBe('first');
   await command(send)();
   expect(send.mock.calls).toEqual([['first'], ['first'], ['next']]);
+});
+
+test('an end time earlier than the start crosses midnight to the next day', () => {
+  const late = Date.parse('2026-11-12T22:00:00+07:00');
+  // The Android picker keeps the date of the previous end (23:30 the same day).
+  const pick = (clock: string) => Date.parse('2026-11-12T' + clock + ':00+07:00');
+  expect(endAfter(late, pick('00:30'))).toBe(Date.parse('2026-11-13T00:30:00+07:00'));
+  expect(time(endAfter(late, pick('00:30')))).toBe('00:30');
+  expect(endAfter(late, pick('23:30'))).toBe(Date.parse('2026-11-12T23:30:00+07:00'));
+  // A picked date a day later than needed still lands within 24 hours after start.
+  expect(endAfter(late, Date.parse('2026-11-13T23:00:00+07:00'))).toBe(Date.parse('2026-11-12T23:00:00+07:00'));
+  // Same clock time as the start keeps the "end must be after start" error.
+  expect(endAfter(late, pick('22:00'))).toBe(late);
+  expect(endAfter(start, end)).toBe(end);
 });

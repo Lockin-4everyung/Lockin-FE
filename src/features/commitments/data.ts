@@ -63,6 +63,11 @@ export function reportOutcome(id: string, value: Outcome, idempotencyKey: string
   return apiRequest<Schema['OutcomeSummaryDto']>(path(id) + '/outcome', { method: 'POST', body: { value }, idempotencyKey });
 }
 
+/** Accepted invitees may leave only after the creator changed the time and before it starts. */
+export function withdraw(id: string, idempotencyKey: string) {
+  return apiRequest<Schema['WithdrawResponseDto']>(path(id) + '/withdraw', { method: 'POST', idempotencyKey });
+}
+
 export function resendInvitation(id: string, invitationId: string, idempotencyKey: string) {
   return apiRequest<Schema['ResendInvitationResponseDto']>(
     path(id) + '/invitations/' + encodeURIComponent(invitationId) + '/resend',

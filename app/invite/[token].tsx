@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { useAuth } from '@/features/auth/AuthContext';
 import { InvitationScreen } from '@/features/invitations/InvitationScreen';
 import { parseInviteToken } from '@/features/invitations';
@@ -9,17 +9,10 @@ export default function InviteRoute() {
   const token = parseInviteToken(params.token ?? '') ?? '';
   const { session, onboarding, rememberInvite } = useAuth();
   const signedIn = !!session && !onboarding;
-  const wasSignedIn = useRef(signedIn);
 
   useEffect(() => {
-    if (signedIn) {
-      wasSignedIn.current = true;
-      return;
-    }
-    if (wasSignedIn.current) {
-      router.replace('/login');
-      return;
-    }
+    if (signedIn) return;
+    // Also when the session expires on this screen: keep the token so signing in again returns here.
     if (!token) {
       router.replace('/login');
       return;

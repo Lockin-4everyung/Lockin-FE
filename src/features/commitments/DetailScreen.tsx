@@ -12,7 +12,7 @@ import { ErrorState, LoadingState, StateView } from '@/shared/ui/StateView';
 import { useHomeOnBack } from '@/shared/ui/useHomeOnBack';
 import { useSlowRequest } from '@/shared/ui/useRequest';
 import { CommitmentForm } from './CommitmentForm';
-import { cancelCommitment, detailQuery, resendInvitation, type Commitment, type Invitation } from './data';
+import { cancelCommitment, detailQuery, resendInvitation, withdraw, type Commitment, type Invitation } from './data';
 import { dayLabel, fiveMinutes, invitees, time } from './domain';
 import { Attendance, MyResult, ParticipationActions, Result, Timer, useSessionTime } from './Participation';
 import { Header, Sheet, styles, useCommand } from './ui';
@@ -106,6 +106,14 @@ export function DetailScreen() {
     Toast('Đã gửi lại cho ' + email);
     void detail.refetch();
   }, code => Toast(errorMessage(code)));
+  const leave = useCommand<Awaited<ReturnType<typeof withdraw>>>(() => {
+    void client.invalidateQueries({ queryKey: ['schedule'] });
+    router.dismissTo('/');
+    Toast('Đã báo không đi được');
+  }, code => {
+    Toast(code === 'WINDOW_CLOSED' ? 'Buổi học đã bắt đầu, không rời được nữa' : errorMessage(code));
+    void detail.refetch();
+  });
   const online = useOnline();
   const slow = useSlowRequest(detail.isFetching && !data);
   useHomeOnBack();
@@ -140,11 +148,20 @@ export function DetailScreen() {
   const invitations = guests.filter(i => i.effectiveStatus !== 'accepted');
   const count = data.roster.filter(m => m.checkIn).length;
   const roster = ended ? data.roster.filter(m => m !== me) : data.roster;
-  const busy = cancel.busy || resend.busy;
+  const busy = cancel.busy || resend.busy || leave.busy;
+  // The API allows leaving only after the creator changed the time, before the session starts.
+  const canLeave = !creator && !!me && !cancelled && !!data.scheduleChangedAt && now < start;
   function confirmCancel() {
     Alert.alert('Hủy buổi học này?', 'Mọi người sẽ được báo buổi học đã hủy.', [
       { text: 'Giữ buổi học', style: 'cancel' },
       { text: 'Hủy buổi học', style: 'destructive', onPress: () => cancel.submit(key => cancelCommitment(id, key)) },
+    ]);
+  }
+
+  function confirmLeave() {
+    Alert.alert('Không đi được buổi này?', 'Bạn sẽ rời buổi học và không nhận nhắc giờ nữa.', [
+      { text: 'Ở lại', style: 'cancel' },
+      { text: 'Không đi được', style: 'destructive', onPress: () => leave.submit(key => withdraw(id, key)) },
     ]);
   }
 
@@ -210,6 +227,14 @@ export function DetailScreen() {
             <Text color="danger">{cancel.busy ? 'Đang gửi…' : 'Hủy buổi học'}</Text>
           </Row>}
         </Group>}
+        {canLeave && <Group>
+          <Row onPress={busy ? undefined : confirmLeave}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text color="danger">{leave.busy ? 'Đang gửi…' : 'Không đi được'}</Text>
+              <Text variant="secondary" color="textMuted">Giờ học đã đổi, báo nếu bạn không đi được nữa</Text>
+            </View>
+          </Row>
+        </Group>}
       </ScrollView>
       {cancelled && creator && <View style={styles.footer}>
         <Button title="Tạo lại buổi học" onPress={() => setForm({
@@ -221,6 +246,7 @@ export function DetailScreen() {
       {form && <CommitmentForm source={form} close={() => setForm(undefined)} />}
       {cancel.errorSheet}
       {resend.errorSheet}
+      {leave.errorSheet}
     </Screen>
   );
 }

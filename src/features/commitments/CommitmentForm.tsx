@@ -9,7 +9,7 @@ import { serverNow } from '@/shared/api/client';
 import { errorMessage } from '@/shared/domain/errors';
 import { Button, Group, Row, Screen, Text, Toast, colors, radius, sessionColors } from '@/shared/ui';
 import { createCommitment, detailQuery, upcomingQuery, updateCommitment, type Commitment, type Create } from './data';
-import { changes, dayKey, dayLabel, initialTimes, invitees, moveStart, time, timezone } from './domain';
+import { changes, dayKey, dayLabel, endAfter, initialTimes, invitees, moveStart, time, timezone } from './domain';
 import { EmailList } from './EmailList';
 import { Header, styles, useCommand } from './ui';
 
@@ -113,7 +113,7 @@ export function CommitmentForm({ close, source }: Props) {
       is24Hour: true, timeZoneName: timezone,
       onValueChange: (_, value) => {
         const next = value.setUTCSeconds(0, 0);
-        setTimes(field === 'end' ? { start, end: next } : moveStart(times, next));
+        setTimes(field === 'end' ? { start, end: endAfter(start, next) } : moveStart(times, next));
       },
       onError: () => Toast('Không mở được bộ chọn ngày giờ'),
     });

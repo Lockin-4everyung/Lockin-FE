@@ -44,3 +44,14 @@ test('history applies search and filters before cursor pagination', async () => 
   expect(results.items).toHaveLength(1);
   expect(results.items[0].outcomeState).toBe('completed');
 });
+
+test('an accepted invitee can withdraw from a moved session before it starts', async () => {
+  const items: { id: string; purpose: string; myRole: string }[] = (await request('/schedule?scope=upcoming').json()).items;
+  const moved = items.find(i => i.purpose === 'Làm bài tập lớn Mạng máy tính')!;
+  const unchanged = items.find(i => i.myRole === 'invitee' && i.id !== moved.id);
+  const post = (id: string) => request('/commitments/' + id + '/withdraw', { method: 'POST', headers: { 'Idempotency-Key': 'w' + id } });
+  if (unchanged) expect(post(unchanged.id).status).toBe(409);
+  expect(await post(moved.id).json()).toMatchObject({ commitmentId: moved.id, response: 'declined' });
+  expect(request('/commitments/' + moved.id, { method: 'GET' }).status).toBe(404);
+  expect((await request('/schedule?scope=upcoming').json()).items.map((i: { id: string }) => i.id)).not.toContain(moved.id);
+});
