@@ -7,11 +7,12 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { signOut } from '@/features/auth/signOut';
 import { useReminderPrompt } from '@/features/reminders';
 import { ApiError, createIdempotencyKey } from '@/shared/api/client';
-import { requestErrorMessage } from '@/shared/domain/errors';
+import { errorKind, requestErrorMessage, retryable } from '@/shared/domain/errors';
 import { formatVietnamDate, formatVietnamTime } from '@/shared/domain/vietnamTime';
 import { Badge, Button, Screen, Text, Toast, colors, radius, spacing } from '@/shared/ui';
 import { RequestFeedback } from '@/shared/ui/RequestFeedback';
 import { Sheet } from '@/shared/ui/Sheet';
+import { useHomeOnBack } from '@/shared/ui/useHomeOnBack';
 import { useRequest, useSlowRequest } from '@/shared/ui/useRequest';
 import { getInvitation, respondToInvitation } from './repository';
 
@@ -22,7 +23,7 @@ function unavailable(error: unknown) {
 }
 
 function networkError(error: unknown) {
-  return error instanceof ApiError && error.code === 'NETWORK';
+  return retryable(error);
 }
 
 export function InvitationScreen({ token }: { token: string }) {
@@ -30,6 +31,7 @@ export function InvitationScreen({ token }: { token: string }) {
   const queryClient = useQueryClient();
   const { offerReminder } = useReminderPrompt();
   const accountRequest = useRequest();
+  useHomeOnBack();
   const keys = useRef<Partial<Record<Action, string>>>({});
   const [networkDismissed, setNetworkDismissed] = useState(false);
   const invitation = useQuery({
@@ -149,7 +151,8 @@ export function InvitationScreen({ token }: { token: string }) {
 
       <Sheet visible={network} onClose={() => setNetworkDismissed(true)}>
         <Text variant="titleScreen">Gửi không được</Text>
-        <Text color="textMuted">Kiểm tra kết nối rồi thử lại.</Text>
+        <Text color="textMuted">{errorKind(response.error ?? invitation.error) === 'offline'
+          ? 'Kiểm tra kết nối rồi thử lại.' : requestErrorMessage(response.error ?? invitation.error)}</Text>
         <Button title="Thử lại" onPress={retryNetwork} />
         <Button title="Hủy" variant="secondary" onPress={() => setNetworkDismissed(true)} />
       </Sheet>

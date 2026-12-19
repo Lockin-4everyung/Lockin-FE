@@ -121,6 +121,14 @@ test('retry uses the idempotency key provided by the caller', async () => {
     .toEqual([idempotencyKey, idempotencyKey]);
 });
 
+test('a request that outlives its timeout fails as TIMEOUT instead of offline', async () => {
+  await saveSession(tokens);
+  mockFetch.mockImplementationOnce((_input, init) => new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+  }));
+  await expect(apiRequest('/me', { timeoutMs: 10 })).rejects.toMatchObject({ status: 0, code: 'TIMEOUT' });
+});
+
 test('server time adjusts the clock and 304 reuses cached data', async () => {
   const deviceNow = Date.parse('2026-12-19T01:00:00Z');
   jest.spyOn(Date, 'now').mockReturnValue(deviceNow);

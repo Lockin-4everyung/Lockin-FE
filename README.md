@@ -48,6 +48,8 @@ Dán `lockin://invite/toeic` từ Lịch để xem, nhận hoặc từ chối l�
 
 Để thử buổi Giải tích 2 (id `1`), đặt `EXPO_PUBLIC_MOCK_NOW=2026-11-12T19:28:00+07:00` trong `.env.local` rồi tải lại app. Đồng hồ chạy tiếp từ mốc đã chọn. Thay giờ bằng 19:20 để xem nút chưa mở, 19:28 để điểm danh đúng giờ hoặc 19:40 để thử điểm danh trễ. Khi khởi động từ 19:45, Minh An đã điểm danh lúc 19:28 nên có thể rời sớm. Từ 21:00, mở `/commitments/1` để báo học xong. Xóa dòng này để trở lại giờ mặc định.
 
+Mock trả lỗi mạng khi máy ảo mất mạng, như backend thật. Tắt mạng bằng `adb shell svc wifi disable` và `adb shell svc data disable` để xem banner offline, dữ liệu đã tải và sheet "Gửi không được". Bật lại bằng `enable`. Để giả Render đang ngủ, đặt `EXPO_PUBLIC_MOCK_DELAY_MS=8000` trước khi chạy Metro. Mọi yêu cầu mock trễ 8 giây và màn Lịch hiện "Đang kết nối máy chủ…". Mở `/commitments/999` để xem màn "Không tìm thấy buổi học".
+
 Để dùng lại backend thật, dừng Metro, chạy `Remove-Item Env:EXPO_PUBLIC_MOCK` rồi khởi động lại Metro. Chỉ bật mock trong môi trường phát triển.
 
 ## API

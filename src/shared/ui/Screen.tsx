@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
+import { OfflineBanner } from './OfflineBanner';
 import { Text } from './Text';
 import { colors, spacing } from './theme';
 
@@ -14,6 +15,7 @@ type Props = {
 export function Screen({ children, title, action, edges = ['top', 'left', 'right', 'bottom'] }: Props) {
   return (
     <SafeAreaView edges={edges} style={styles.screen}>
+      {edges.includes('top') && <OfflineBanner />}
       {title && (
         <View style={styles.header}>
           <Text variant="titleLarge" accessibilityRole="header">{title}</Text>

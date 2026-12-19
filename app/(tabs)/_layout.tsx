@@ -4,7 +4,8 @@ import { colors, typography } from '@/shared/ui/theme';
 
 export default function TabsLayout() {
   return (
-    <Tabs screenOptions={{
+    // Back from Lịch sử or Hồ sơ returns to Lịch first; Back on Lịch leaves the app.
+    <Tabs backBehavior="firstRoute" screenOptions={{
       headerShown: false,
       tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.line },
       tabBarActiveTintColor: colors.primaryPressed,

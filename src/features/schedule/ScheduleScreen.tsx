@@ -1,11 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { onlineManager, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { router, useIsFocused } from 'expo-router';
-import { useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
 import { parseInviteToken } from '@/features/invitations';
 import { serverNow } from '@/shared/api/client';
-import { Badge, Button, Group, Row, Screen, Text, colors, radius, sessionColors, spacing } from '@/shared/ui';
+import { Badge, Button, Group, Row, Screen, Text, Toast, colors, radius, sessionColors, spacing } from '@/shared/ui';
+import { useOnline } from '@/shared/ui/OfflineBanner';
+import { EmptyState, ErrorState, LoadingState } from '@/shared/ui/StateView';
+import { useSlowRequest } from '@/shared/ui/useRequest';
 import { detailQuery, listPendingInvitations, listSchedule, upcomingQuery, type ScheduleItem } from '../commitments/data';
 import { dayKey, dayLabel, time } from '../commitments/domain';
 import { CommitmentForm } from '../commitments/CommitmentForm';
@@ -71,7 +74,7 @@ function Entry({ item, separator, onPress }: {
 export function ScheduleScreen() {
   const [modal, setModal] = useState<'new' | 'invite'>();
   const enabled = useIsFocused() && !modal;
-  const online = useSyncExternalStore(onlineManager.subscribe, () => onlineManager.isOnline());
+  const online = useOnline();
   const upcoming = useQuery({ ...upcomingQuery, enabled });
   // Upcoming excludes cancelled sessions, even if their original date is in the future.
   const cancelled = useQuery({ queryKey: ['schedule', 'cancelled'], enabled, retry: false,
@@ -80,7 +83,15 @@ export function ScheduleScreen() {
   const queries = [upcoming, cancelled, pending];
   const stale = !online || queries.some(q => q.isError);
   const updated = queries.map(q => q.data?.serverNow).filter(t => !!t).sort()[0];
-  const refresh = () => queries.forEach(q => void q.refetch());
+  const loaded = !!upcoming.data;
+  // Offline queries pause instead of failing, so a first load without cache shows the error state too.
+  const failed = !loaded && !upcoming.isFetching && (upcoming.isError || upcoming.isPaused || !online);
+  const slow = useSlowRequest(upcoming.isFetching);
+  const refresh = () => {
+    if (!online) Toast('Chưa có mạng');
+    // Keep an in-flight request instead of starting a second one while the server wakes up.
+    queries.forEach(q => void q.refetch({ cancelRefetch: false }));
+  };
   const invitations = pending.data?.items ?? [];
   const now = +serverNow();
   const days = new Map<string, ScheduleItem[]>();
@@ -102,25 +113,24 @@ export function ScheduleScreen() {
         <Ionicons name="add" size={26} color={colors.primaryPressed} />
       </Pressable>
     }>
-      <ScrollView showsVerticalScrollIndicator={false} refreshControl={
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }} refreshControl={
         <RefreshControl refreshing={queries.some(q => q.isRefetching)} onRefresh={refresh} />
       }>
-        {stale && <Pressable onPress={refresh} accessibilityRole="button" style={{ paddingBottom: spacing.group }}>
+        {loaded && stale && <Pressable onPress={refresh} accessibilityRole="button" style={{ paddingBottom: spacing.group }}>
           <Text color="warning">{updated ? 'Chưa cập nhật từ ' + time(updated) : 'Không tải được lịch. Chạm để thử lại.'}</Text>
         </Pressable>}
         {invitations.length > 0 && <Group title="Chờ bạn trả lời">
           {invitations.map((item, index) => <Entry key={item.id} item={item}
             separator={index < invitations.length - 1} onPress={() => setModal('invite')} />)}
         </Group>}
+        {loaded && slow && <Text variant="secondary" color="textMuted" style={{ paddingBottom: spacing.group }}>Đang kết nối máy chủ…</Text>}
         {Array.from(days, ([day, group]) => <Group key={day} title={dayLabel(group[0].startsAt, now)}>
           {group.map((item, index) => <Entry key={item.id} item={item} separator={index < group.length - 1}
             onPress={() => router.push({ pathname: '/commitments/[id]', params: { id: item.id } })} />)}
         </Group>)}
-        {!stale && !items.length && (queries.some(q => q.isPending) ? <ActivityIndicator color={colors.primary} /> :
-          <View style={{ alignItems: 'center', gap: 16, marginVertical: 48 }}>
-            <Text variant="titleSection">Chưa có buổi học nào</Text>
-            <Button title="Tạo buổi học" onPress={create} />
-          </View>)}
+        {!loaded ? failed ? <ErrorState error={upcoming.error} offline={!online} onRetry={refresh} /> : <LoadingState slow={slow} />
+          : !items.length && <EmptyState icon="calendar-outline" title="Chưa có buổi học nào"
+            description="Tạo buổi học rồi mời bạn bè cùng học." action={{ title: 'Tạo buổi học', onPress: create }} />}
       </ScrollView>
       {modal === 'invite' && <InviteLink close={close} />}
       {modal === 'new' && <CommitmentForm close={close} />}

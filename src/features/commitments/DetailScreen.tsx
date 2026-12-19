@@ -3,11 +3,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { setStringAsync } from 'expo-clipboard';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Share, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, View } from 'react-native';
 import { useAuth } from '@/features/auth/AuthContext';
-import { ApiError } from '@/shared/api/client';
-import { errorMessage } from '@/shared/domain/errors';
+import { errorKind, errorMessage } from '@/shared/domain/errors';
 import { Badge, Button, Group, Row, Screen, Text, Toast, colors, radius, spacing } from '@/shared/ui';
+import { useOnline } from '@/shared/ui/OfflineBanner';
+import { ErrorState, LoadingState, StateView } from '@/shared/ui/StateView';
+import { useHomeOnBack } from '@/shared/ui/useHomeOnBack';
+import { useSlowRequest } from '@/shared/ui/useRequest';
 import { CommitmentForm } from './CommitmentForm';
 import { cancelCommitment, detailQuery, resendInvitation, type Commitment, type Invitation } from './data';
 import { dayLabel, fiveMinutes, invitees, time } from './domain';
@@ -103,13 +106,28 @@ export function DetailScreen() {
     Toast('Đã gửi lại cho ' + email);
     void detail.refetch();
   }, code => Toast(errorMessage(code)));
+  const online = useOnline();
+  const slow = useSlowRequest(detail.isFetching && !data);
+  useHomeOnBack();
   const back = () => router.canGoBack() ? router.back() : router.replace('/');
-  if (!data || (detail.error instanceof ApiError && [401, 403, 404].includes(detail.error.status))) return (
-    <Screen>
-      <Header title="Chi tiết buổi học" onBack={back} />
-      {detail.isLoading ? <ActivityIndicator /> : <Button title="Tải lại buổi học" onPress={() => detail.refetch()} />}
-    </Screen>
-  );
+  const missing = errorKind(detail.error) === 'notFound';
+  if (!data || missing) {
+    const retry = () => {
+      if (!online) Toast('Chưa có mạng');
+      void detail.refetch({ cancelRefetch: false });
+    };
+    return (
+      <Screen>
+        <Header title="Chi tiết buổi học" onBack={back} />
+        {missing ? <StateView icon="search-outline" title="Không tìm thấy buổi học"
+          description="Buổi học có thể đã bị xóa hoặc bạn không còn trong danh sách."
+          action={{ title: 'Về Lịch', onPress: () => router.dismissTo('/') }} />
+          : !detail.isFetching && (detail.isError || detail.isPaused || !online)
+            ? <ErrorState error={detail.error} offline={!online} onRetry={retry} />
+            : <LoadingState slow={slow} />}
+      </Screen>
+    );
+  }
 
   const creator = data.myRole === 'creator';
   const me = data.roster.find(m => m.userId === self);

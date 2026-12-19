@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiError } from '@/shared/api/client';
-import { errorMessage } from '@/shared/domain/errors';
+import { errorKind, requestErrorMessage, retryable } from '@/shared/domain/errors';
 import { Button, Text, colors, radius, spacing, typography } from '@/shared/ui';
 import { command } from './data';
 
@@ -58,12 +58,12 @@ export function useCommand<T>(onSuccess: (data: T) => void, onError?: (code: str
     onSuccess,
     onError(error) {
       const code = error instanceof ApiError ? error.code : 'INTERNAL_ERROR';
-      if (code !== 'NETWORK' && code !== 'SERVICE_UNAVAILABLE') onError?.(code);
+      // Offline and server failures keep the sheet so the user can resend with the same Idempotency-Key.
+      if (!retryable(error)) onError?.(code);
     },
   });
   const retry = mutation.variables;
-  const code = mutation.error instanceof ApiError ? mutation.error.code : 'INTERNAL_ERROR';
-  const show = mutation.isError && (!onError || code === 'NETWORK' || code === 'SERVICE_UNAVAILABLE');
+  const show = mutation.isError && (!onError || retryable(mutation.error));
   return {
     busy: mutation.isPending,
     submit(send: (key: string) => Promise<T>) {
@@ -72,7 +72,7 @@ export function useCommand<T>(onSuccess: (data: T) => void, onError?: (code: str
     errorSheet: show && retry && (
       <Sheet close={mutation.reset}>
         <Text variant="titleScreen">Gửi không được</Text>
-        <Text color="textMuted">{code === 'NETWORK' ? 'Kiểm tra kết nối rồi thử lại.' : errorMessage(code)}</Text>
+        <Text color="textMuted">{errorKind(mutation.error) === 'offline' ? 'Kiểm tra kết nối rồi thử lại.' : requestErrorMessage(mutation.error)}</Text>
         <Button title="Thử lại" onPress={() => mutation.mutate(retry)} />
         <Button title="Hủy" variant="secondary" onPress={mutation.reset} />
       </Sheet>

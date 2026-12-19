@@ -39,6 +39,8 @@ export async function fetchJson(url: string, init?: RequestInit, timeoutMs = 60_
     if (Number.isFinite(timestamp)) offsetMs = timestamp - Date.now();
     return { response, body };
   } catch {
+    // An abort here means the server did not answer in time, e.g. a sleeping Render instance.
+    if (controller.signal.aborted) throw new ApiError(0, 'TIMEOUT', 'Server did not respond in time');
     throw new ApiError(0, 'NETWORK', 'Network request failed');
   } finally {
     clearTimeout(timer);

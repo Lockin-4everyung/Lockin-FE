@@ -4,8 +4,10 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useAuth } from '@/features/auth/AuthContext';
-import { requestErrorMessage } from '@/shared/domain/errors';
-import { Button, Screen, Text, colors, radius, spacing, typography } from '@/shared/ui';
+import { Button, Screen, Text, Toast, colors, radius, spacing, typography } from '@/shared/ui';
+import { useOnline } from '@/shared/ui/OfflineBanner';
+import { EmptyState, ErrorState, LoadingState } from '@/shared/ui/StateView';
+import { useSlowRequest } from '@/shared/ui/useRequest';
 import { HistoryCard } from './HistoryCard';
 import { getHistory, type HistoryFilter } from './repository';
 
@@ -37,6 +39,14 @@ export function HistoryScreen() {
     },
     enabled: !!session,
   });
+
+  const online = useOnline();
+  const slow = useSlowRequest(history.isFetching && !history.data);
+  const retry = () => {
+    if (!online) Toast('Chưa có mạng');
+    void history.refetch({ cancelRefetch: false });
+  };
+  const failed = !history.isFetching && (history.isError || history.isPaused || !online);
 
   const items = history.data?.pages.flatMap(page => page.items)
     .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt)) ?? [];
@@ -94,23 +104,11 @@ export function HistoryScreen() {
         ListFooterComponent={history.isFetchingNextPage ? <ActivityIndicator style={{ margin: 16 }} color={colors.primary} /> : history.isFetchNextPageError ? (
           <Button title="Thử lại" variant="secondary" onPress={() => void history.fetchNextPage()} />
         ) : undefined}
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            {history.isPending || history.isFetching ? <ActivityIndicator size="large" color={colors.primary} /> : history.isError ? (
-              <>
-                <Text color="textMuted" style={styles.center}>{requestErrorMessage(history.error)}</Text>
-                <Button title="Thử lại" variant="secondary" onPress={() => void history.refetch()} />
-              </>
-            ) : (
-              <>
-                <Text color="textMuted" style={styles.center}>
-                  {query ? `Không tìm thấy “${query}”` : filter ? 'Không tìm thấy buổi học phù hợp' : 'Chưa có buổi học nào kết thúc'}
-                </Text>
-                {(query || filter) && <Button title="Xem tất cả" variant="secondary" onPress={reset} />}
-              </>
-            )}
-          </View>
-        }
+        ListEmptyComponent={!history.data
+          ? failed ? <ErrorState error={history.error} offline={!online} onRetry={retry} /> : <LoadingState slow={slow} />
+          : <EmptyState icon="time-outline"
+            title={query ? `Không tìm thấy “${query}”` : filter ? 'Không tìm thấy buổi học phù hợp' : 'Chưa có buổi học nào kết thúc'}
+            action={query || filter ? { title: 'Xem tất cả', onPress: reset } : undefined} />}
       />
     </Screen>
   );
@@ -124,6 +122,4 @@ const styles = StyleSheet.create({
   filters: { flexDirection: 'row', gap: 8 },
   chip: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, minHeight: spacing.touch, borderRadius: radius.pill, backgroundColor: colors.neutralSoft },
   activeChip: { backgroundColor: colors.primary },
-  empty: { flex: 1, justifyContent: 'center', gap: 16, paddingBottom: 72 },
-  center: { textAlign: 'center' },
 });

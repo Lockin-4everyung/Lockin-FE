@@ -5,7 +5,8 @@ export function useSlowRequest(pending: boolean) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (!pending) return;
-    const timer = setTimeout(() => setSlow(true), 15_000);
+    // A sleeping Render instance takes 30–60 s to answer, say so after a few seconds.
+    const timer = setTimeout(() => setSlow(true), 5_000);
     return () => {
       clearTimeout(timer);
       setSlow(false);
