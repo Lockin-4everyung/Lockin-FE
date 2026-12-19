@@ -8,6 +8,10 @@ const initial = Number.isFinite(configured) ? configured : Date.parse(at(12, '15
 const offset = initial - Date.now();
 const now = () => new Date(Date.now() + offset).toISOString();
 export const user = { id: 'an', email: 'minhan.nguyen@gmail.com', displayName: 'Minh An', createdAt: now() };
+// EXPO_PUBLIC_MOCK_SIGNED_OUT=1 starts like a first install: no session and a profile without a name yet.
+export const signedOut = process.env.EXPO_PUBLIC_MOCK_SIGNED_OUT === '1';
+let named = !signedOut;
+const profile = () => ({ ...user, displayName: named ? user.displayName : null });
 const friends = ['baongoc.tran@gmail.com', 'khanhlinh.le@gmail.com', 'quochuy.pham@gmail.com'];
 const records = new Map<string, Commitment>();
 const receipts = new Map<string, string>();
@@ -138,6 +142,20 @@ function schedule(params: URLSearchParams) {
   return { items: items.slice(start, end), serverNow: now(), nextCursor: items[end] ? items[end - 1].id : null };
 }
 
+// No email is sent. Any six-digit code signs in, except 000000, which shows the wrong-code error.
+function auth(path: string, body: { email?: string; code?: string }, reply: (body: unknown, status?: number) => Response) {
+  const tokens = () => ({ accessToken: 'demo', refreshToken: 'demo', expiresInSeconds: 900, user: profile() });
+  if (path === '/auth/otp/request') return reply({ message: 'Code sent', expiresInSeconds: 600 });
+  if (path === '/auth/otp/verify') {
+    if (!/^\d{6}$/.test(body.code ?? '') || body.code === '000000') return reply({ code: 'INVALID_OTP' }, 400);
+    if (body.email) user.email = body.email.trim().toLowerCase();
+    return reply(tokens());
+  }
+  if (path === '/auth/refresh') return reply(tokens());
+  if (path === '/auth/logout') return reply({ loggedOut: true });
+  return reply({ code: 'NOT_FOUND' }, 404);
+}
+
 export function mockRequest(url: string, init?: RequestInit) {
   const [path, query] = url.split('?');
   const key = new Headers(init?.headers).get('Idempotency-Key');
@@ -149,7 +167,18 @@ export function mockRequest(url: string, init?: RequestInit) {
   }
   if (key && receipts.has(key)) return new Response(receipts.get(key), { headers });
   if (path === '/health') return reply({ status: 'ok' });
-  if (path === '/me' && init?.method === 'GET') return reply(user);
+  if (path === '/me' && init?.method === 'GET') return reply(profile());
+  if (path === '/me' && init?.method === 'PATCH') {
+    const displayName = String(JSON.parse(String(init.body ?? '{}')).displayName ?? '').trim();
+    if (!displayName || displayName.length > 50) return reply({ code: 'VALIDATION_ERROR' }, 400);
+    user.displayName = displayName;
+    named = true;
+    for (const record of records.values()) {
+      for (const member of record.roster) if (member.userId === user.id) member.displayName = displayName;
+    }
+    return reply(profile());
+  }
+  if (path.startsWith('/auth/')) return auth(path, JSON.parse(String(init?.body ?? '{}')), reply);
   if (path === '/schedule') return reply(schedule(new URLSearchParams(query)));
   const { purpose, startsAt, endsAt } = incoming;
   const preview = { inviterName: incoming.creatorId, purpose, startsAt, endsAt, displayTimezone };

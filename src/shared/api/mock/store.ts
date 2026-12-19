@@ -1,6 +1,6 @@
 import NetInfo from '@react-native-community/netinfo';
 import Constants from 'expo-constants';
-import { mockRequest, user } from './server';
+import { mockRequest, signedOut, user } from './server';
 
 // Only loaded by Metro in mock mode. Never send a demo token to the backend.
 const base = Constants.expoConfig!.extra!.apiBaseUrl.replace(/\/+$/, '');
@@ -30,7 +30,7 @@ globalThis.fetch = async (url, init) => {
   return originalFetch(url, init);
 };
 
-let session: string | null = JSON.stringify({ user, accessToken: 'demo', refreshToken: 'demo' });
+let session: string | null = signedOut ? null : JSON.stringify({ user, accessToken: 'demo', refreshToken: 'demo' });
 export async function getItemAsync() { return session; }
 export async function setItemAsync(key: string, value: string) { session = value; }
 export async function deleteItemAsync() { session = null; }

@@ -55,3 +55,34 @@ test('an accepted invitee can withdraw from a moved session before it starts', a
   expect(request('/commitments/' + moved.id, { method: 'GET' }).status).toBe(404);
   expect((await request('/schedule?scope=upcoming').json()).items.map((i: { id: string }) => i.id)).not.toContain(moved.id);
 });
+test('the mock signs in with a six-digit code and saves the display name', async () => {
+  const post = (path: string, body: unknown) =>
+    request(path, { method: 'POST', body: JSON.stringify(body) });
+  expect(post('/auth/otp/request', { email: 'a@b.co' }).status).toBe(200);
+  const wrong = post('/auth/otp/verify', { email: 'a@b.co', code: '000000' });
+  expect(wrong.status).toBe(400);
+  expect(await wrong.json()).toEqual({ code: 'INVALID_OTP' });
+  const tokens = await post('/auth/otp/verify', { email: ' New@Mail.com ', code: '123456' }).json();
+  expect(tokens).toMatchObject({ accessToken: 'demo', user: { email: 'new@mail.com' } });
+  expect(request('/me', { method: 'PATCH', body: JSON.stringify({ displayName: '  ' }) }).status).toBe(400);
+  const named = await request('/me', { method: 'PATCH', body: JSON.stringify({ displayName: ' Thu Hà ' }) }).json();
+  expect(named.displayName).toBe('Thu Hà');
+  expect(await request('/me', { method: 'GET' }).json()).toMatchObject({ displayName: 'Thu Hà' });
+  const detail = await request('/commitments/1', { method: 'GET' }).json();
+  expect(detail.roster[0].displayName).toBe('Thu Hà');
+  expect(await post('/auth/logout', {}).json()).toEqual({ loggedOut: true });
+});
+
+test('a first-install mock starts without a display name', async () => {
+  process.env.EXPO_PUBLIC_MOCK_SIGNED_OUT = '1';
+  try {
+    jest.resetModules();
+    const fresh = jest.requireActual<typeof import('./server')>('./server');
+    const tokens = await fresh.mockRequest('/auth/otp/verify', {
+      method: 'POST', body: JSON.stringify({ email: 'a@b.co', code: '123456' }),
+    }).json();
+    expect(tokens.user.displayName).toBeNull();
+  } finally {
+    delete process.env.EXPO_PUBLIC_MOCK_SIGNED_OUT;
+  }
+});
