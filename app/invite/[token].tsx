@@ -1,10 +1,12 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { useAuth } from '@/features/auth/AuthContext';
-import { Button, Screen, Text } from '@/shared/ui';
+import { InvitationScreen } from '@/features/invitations/InvitationScreen';
+import { parseInviteToken } from '@/features/invitations';
 
-export default function InvitePlaceholder() {
-  const { token } = useLocalSearchParams<{ token: string }>();
+export default function InviteRoute() {
+  const params = useLocalSearchParams<{ token: string }>();
+  const token = parseInviteToken(params.token ?? '') ?? '';
   const { session, onboarding, rememberInvite } = useAuth();
   const signedIn = !!session && !onboarding;
   const wasSignedIn = useRef(signedIn);
@@ -18,16 +20,14 @@ export default function InvitePlaceholder() {
       router.replace('/login');
       return;
     }
-    if (!token) return;
+    if (!token) {
+      router.replace('/login');
+      return;
+    }
     void rememberInvite(token).finally(() => router.replace('/login')).catch(() => undefined);
   }, [signedIn, token, rememberInvite]);
 
   if (!signedIn) return null;
 
-  return (
-    <Screen title="Lời mời">
-      <Text color="textMuted" style={{ marginBottom: 24 }}>{token}</Text>
-      <Button title="Về Lịch" onPress={() => router.replace('/(tabs)')} />
-    </Screen>
-  );
+  return <InvitationScreen key={token} token={token} />;
 }

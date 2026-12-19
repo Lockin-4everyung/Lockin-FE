@@ -14,6 +14,7 @@ import { useEffect } from 'react';
 import { AppState } from 'react-native';
 import { warmUp } from '@/shared/api/client';
 import { AuthProvider, useAuth } from '@/features/auth/AuthContext';
+import { ReminderProvider } from '@/features/reminders/ReminderProvider';
 import { colors } from '@/shared/ui/theme';
 
 void SplashScreen.preventAutoHideAsync();
@@ -44,7 +45,9 @@ export default function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <StatusBar style="dark" />
       <AuthProvider>
-        <RootNavigator />
+        <ReminderProvider>
+          <RootNavigator />
+        </ReminderProvider>
       </AuthProvider>
     </QueryClientProvider>
   );

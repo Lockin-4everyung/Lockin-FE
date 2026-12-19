@@ -8,6 +8,9 @@ import { normalizeUser } from '@/features/users/normalizeUser';
 import { getMe, updateMe } from '@/features/users/repository';
 import { getPendingInvite, savePendingInvite } from '@/shared/storage/pendingInvite';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Notifications from 'expo-notifications';
+import { syncReminders } from '@/features/reminders/notifications';
+import { respondToInvitation } from '@/features/invitations/repository';
 
 jest.mock('expo-constants', () => ({
   __esModule: true,
@@ -28,6 +31,25 @@ jest.mock('@react-native-async-storage/async-storage', () =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
+jest.mock('expo-notifications', () => {
+  const scheduled = new Map<string, unknown>();
+  let sequence = 0;
+  return {
+    AndroidImportance: { HIGH: 6, NONE: 2 },
+    SchedulableTriggerInputTypes: { DATE: 'date' },
+    getPermissionsAsync: async () => ({ granted: true }),
+    getNotificationChannelAsync: async () => null,
+    setNotificationChannelAsync: async () => undefined,
+    getAllScheduledNotificationsAsync: async () => Array.from(scheduled.values()),
+    scheduleNotificationAsync: async (request: object) => {
+      const id = `notification-${++sequence}`;
+      scheduled.set(id, { ...request, identifier: id });
+      return id;
+    },
+    cancelScheduledNotificationAsync: async (id: string) => { scheduled.delete(id); },
+    getPresentedNotificationsAsync: async () => [],
+  };
+});
 
 const user = { id: 'user', email: 'student@example.test', createdAt: '2026-12-01T00:00:00Z' };
 const tokens: components['schemas']['AuthTokensDto'] = {
@@ -180,4 +202,55 @@ test('local logout works offline, clears pending invite and keeps user-scoped re
   expect(await getPendingInvite()).toBeNull();
   expect(await AsyncStorage.getItem('lockin.pending-invite')).toBeNull();
   expect(await readReminderSetting(user.id)).toBe(false);
+});
+
+test('switching account clears session but preserves the invite to reopen after login', async () => {
+  await saveSession(tokens);
+  mockFetch.mockResolvedValueOnce(reply(200, { loggedOut: true }));
+  const listener = jest.fn();
+  const unsubscribe = onSessionCleared(listener);
+  try {
+    await signOut('switch-invite');
+    expect(await getSession()).toBeNull();
+    expect(await getPendingInvite()).toBe('switch-invite');
+    expect(await AsyncStorage.getItem('lockin.pending-invite')).toBe('switch-invite');
+    expect(listener).toHaveBeenCalledWith({ userId: user.id, pendingInvite: 'switch-invite' });
+  } finally {
+    unsubscribe();
+  }
+});
+
+test('reminder sync avoids duplicates, reschedules time changes and cancels when disabled', async () => {
+  await saveSession(tokens);
+  await writeReminderSetting(user.id, true);
+  const item = {
+    id: 'commitment-1', purpose: 'Ôn Giải tích', startsAt: new Date(serverNow().getTime() + 3_600_000).toISOString(),
+    myRole: 'creator' as const, cancelled: false,
+  };
+  await syncReminders([item]);
+  const first = await Notifications.getAllScheduledNotificationsAsync();
+  expect(first).toHaveLength(1);
+  expect(await AsyncStorage.getItem('lockin.notifications.' + user.id)).toBe(JSON.stringify({ [item.id]: first[0].identifier }));
+  await syncReminders([item]);
+  expect((await Notifications.getAllScheduledNotificationsAsync())[0].identifier).toBe(first[0].identifier);
+  const updated = { ...item, startsAt: new Date(serverNow().getTime() + 7_200_000).toISOString() };
+  await syncReminders([updated]);
+  const second = await Notifications.getAllScheduledNotificationsAsync();
+  expect(second).toHaveLength(1);
+  expect(second[0].identifier).not.toBe(first[0].identifier);
+  await writeReminderSetting(user.id, false);
+  await syncReminders([updated]);
+  expect(await Notifications.getAllScheduledNotificationsAsync()).toHaveLength(0);
+});
+
+test('invitation response retry uses the caller key and action', async () => {
+  await saveSession(tokens);
+  const key = createIdempotencyKey();
+  mockFetch.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(reply(200, { response: 'accepted' }));
+  await expect(respondToInvitation('token', 'accept', key)).rejects.toMatchObject({ code: 'NETWORK' });
+  await expect(respondToInvitation('token', 'accept', key)).resolves.toMatchObject({ response: 'accepted' });
+  for (const [, init] of mockFetch.mock.calls) {
+    expect(new Headers(init?.headers).get('Idempotency-Key')).toBe(key);
+    expect(JSON.parse(String(init?.body))).toEqual({ action: 'accept' });
+  }
 });

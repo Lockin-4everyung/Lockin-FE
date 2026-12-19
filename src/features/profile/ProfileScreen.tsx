@@ -1,9 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { useAuth } from '@/features/auth/AuthContext';
 import { signOut } from '@/features/auth/signOut';
+import { useReminderPrompt } from '@/features/reminders';
 import { DisplayNameForm } from '@/features/users/DisplayNameForm';
 import { normalizeUser } from '@/features/users/normalizeUser';
 import { getMe } from '@/features/users/repository';
@@ -25,6 +26,7 @@ export function ProfileScreen() {
   });
   const slow = useSlowRequest(profile.isFetching);
   const reminder = useReminderSetting();
+  const { permissionGranted } = useReminderPrompt();
   const logoutRequest = useRequest();
   const [editingName, setEditingName] = useState(false);
 
@@ -74,6 +76,12 @@ export function ProfileScreen() {
             </Row>
           </Group>
           <Text variant="secondary" color="textMuted" style={styles.reminderHint}>10 phút trước giờ học</Text>
+          {permissionGranted === false && (
+            <View style={{ gap: 8, marginTop: 12 }}>
+              <Text variant="secondary" color="warning">Thông báo đang bị tắt trong Cài đặt</Text>
+              <Button title="Mở Cài đặt" variant="secondary" onPress={() => void Linking.openSettings()} />
+            </View>
+          )}
           <RequestFeedback error={reminder.error ? requestErrorMessage(reminder.error) : null} />
         </View>
 
