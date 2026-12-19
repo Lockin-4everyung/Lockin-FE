@@ -13,7 +13,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
 import { warmUp } from '@/shared/api/client';
-import { onSessionCleared } from '@/shared/storage/session';
+import { AuthProvider, useAuth } from '@/features/auth/AuthContext';
 import { colors } from '@/shared/ui/theme';
 
 void SplashScreen.preventAutoHideAsync();
@@ -30,20 +30,11 @@ export default function RootLayout() {
   const [loaded, error] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
 
   useEffect(() => {
-    if (loaded || error) void SplashScreen.hideAsync();
-  }, [loaded, error]);
-
-  useEffect(() => {
     focusManager.setFocused(AppState.currentState === 'active');
     const subscription = AppState.addEventListener('change', state => focusManager.setFocused(state === 'active'));
     void warmUp().catch(() => undefined);
-    const unsubscribe = onSessionCleared(() => {
-      queryClient.clear();
-      router.replace('/login');
-    });
     return () => {
       subscription.remove();
-      unsubscribe();
     };
   }, []);
 
@@ -52,7 +43,40 @@ export default function RootLayout() {
   return (
     <QueryClientProvider client={queryClient}>
       <StatusBar style="dark" />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }} />
+      <AuthProvider>
+        <RootNavigator />
+      </AuthProvider>
     </QueryClientProvider>
+  );
+}
+
+function RootNavigator() {
+  const { session, onboarding, pendingInvite, consumeInvite } = useAuth();
+  const signedIn = !!session && !onboarding;
+
+  useEffect(() => {
+    if (session !== undefined) void SplashScreen.hideAsync();
+  }, [session]);
+
+  useEffect(() => {
+    if (signedIn && pendingInvite) {
+      router.replace({ pathname: '/invite/[token]', params: { token: pendingInvite } });
+      void consumeInvite().catch(() => undefined);
+    }
+  }, [signedIn, pendingInvite, consumeInvite]);
+
+  if (session === undefined) return null;
+
+  return (
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
+      <Stack.Protected guard={!signedIn} redirectTo="(tabs)">
+        <Stack.Screen name="(auth)/login" />
+      </Stack.Protected>
+      <Stack.Protected guard={signedIn} redirectTo="(auth)/login">
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="commitments/[id]" />
+      </Stack.Protected>
+      <Stack.Screen name="invite/[token]" />
+    </Stack>
   );
 }

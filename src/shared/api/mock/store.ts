@@ -16,3 +16,11 @@ let session: string | null = JSON.stringify({ user, accessToken: 'demo', refresh
 export async function getItemAsync() { return session; }
 export async function setItemAsync(key: string, value: string) { session = value; }
 export async function deleteItemAsync() { session = null; }
+
+// A real pending link must not send the demo user through onboarding.
+let pending: string | null = null;
+export default {
+  async getItem() { return pending; },
+  async setItem(key: string, value: string) { pending = value; },
+  async removeItem() { pending = null; },
+};

@@ -1,5 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import type { components } from '@/shared/api/schema';
+import { clearPendingInvite } from './pendingInvite';
 
 export type Session = Pick<components['schemas']['AuthTokensDto'], 'accessToken' | 'refreshToken' | 'user'>;
 
@@ -46,12 +47,26 @@ export function replaceSession(expectedRefreshToken: string, session: Session) {
   });
 }
 
+export function updateSessionUser(user: Session['user']) {
+  return serialize(async () => {
+    const session = await read();
+    if (!session || session.user.id !== user.id) return null;
+    const updated = { ...session, user };
+    await write(updated);
+    return updated;
+  });
+}
+
 export function clearAll(expectedRefreshToken?: string) {
   return serialize(async () => {
     if (expectedRefreshToken && (await read())?.refreshToken !== expectedRefreshToken) return;
     await SecureStore.deleteItemAsync(key);
     generation += 1;
-    clearedListeners.forEach(listener => listener());
+    try {
+      await clearPendingInvite();
+    } finally {
+      clearedListeners.forEach(listener => listener());
+    }
   });
 }
 

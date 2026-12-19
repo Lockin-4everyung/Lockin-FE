@@ -20,3 +20,8 @@ const messages: Record<string, string> = {
 export function errorMessage(code: string) {
   return Object.hasOwn(messages, code) ? messages[code] : 'Có lỗi, thử lại nhé';
 }
+
+export function requestErrorMessage(error: unknown) {
+  return errorMessage(typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+    ? error.code : '');
+}

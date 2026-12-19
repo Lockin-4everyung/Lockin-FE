@@ -1,6 +1,13 @@
 import { apiRequest, createIdempotencyKey, serverNow } from './client';
-import { clearAll, getSession, onSessionCleared, saveSession } from '../storage/session';
+import { clearAll, getSession, onSessionCleared, saveSession, updateSessionUser } from '../storage/session';
 import type { components } from './schema';
+import { requestOtp, verifyOtp } from '@/features/auth/repository';
+import { signOut } from '@/features/auth/signOut';
+import { readReminderSetting, writeReminderSetting } from '@/features/profile/reminderSetting';
+import { normalizeUser } from '@/features/users/normalizeUser';
+import { getMe, updateMe } from '@/features/users/repository';
+import { getPendingInvite, savePendingInvite } from '@/shared/storage/pendingInvite';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 jest.mock('expo-constants', () => ({
   __esModule: true,
@@ -17,6 +24,10 @@ jest.mock('expo-secure-store', () => {
 jest.mock('expo-crypto', () => ({
   randomUUID: () => 'ca9f5024-9cad-49cd-bf19-bb0d9ac5a961',
 }));
+jest.mock('@react-native-async-storage/async-storage', () =>
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
 
 const user = { id: 'user', email: 'student@example.test', createdAt: '2026-12-01T00:00:00Z' };
 const tokens: components['schemas']['AuthTokensDto'] = {
@@ -128,4 +139,45 @@ test('network error during refresh keeps the current session', async () => {
   } finally {
     unsubscribe();
   }
+});
+
+test('OTP request and verify, then name/profile update and session persistence', async () => {
+  const profile = { ...user, displayName: 'Minh An' };
+  mockFetch
+    .mockResolvedValueOnce(reply(200, { message: 'sent', expiresInSeconds: 600 }))
+    .mockResolvedValueOnce(reply(401, { code: 'INVALID_OTP' }))
+    .mockResolvedValueOnce(reply(200, { ...tokens, user: { ...user, displayName: null } }))
+    .mockResolvedValueOnce(reply(200, profile))
+    .mockResolvedValueOnce(reply(200, profile));
+  await requestOtp({ email: user.email });
+  await expect(verifyOtp({ email: user.email, code: '000000' })).rejects.toMatchObject({ code: 'INVALID_OTP' });
+  const verified = await verifyOtp({ email: user.email, code: '123456' });
+  await saveSession(verified);
+  expect(normalizeUser(verified.user).displayName).toBeNull();
+  expect(await getSession()).toMatchObject({ accessToken: tokens.accessToken });
+  const updated = await updateMe({ displayName: 'Minh An' }, createIdempotencyKey());
+  await updateSessionUser(updated);
+  expect(normalizeUser(updated).displayName).toBe('Minh An');
+  await expect(getMe()).resolves.toEqual(profile);
+  expect((await getSession())?.user).toEqual(profile);
+  expect(mockFetch.mock.calls.map(([url]) => new URL(String(url)).pathname))
+    .toEqual(['/api/v1/auth/otp/request', '/api/v1/auth/otp/verify', '/api/v1/auth/otp/verify', '/api/v1/me', '/api/v1/me']);
+});
+
+test('local logout works offline, clears pending invite and keeps user-scoped reminder preferences', async () => {
+  await saveSession(tokens);
+  await savePendingInvite('mock-invite');
+  expect(await getPendingInvite()).toBe('mock-invite');
+  expect(await AsyncStorage.getItem('lockin.pending-invite')).toBe('mock-invite');
+  expect(await readReminderSetting(user.id)).toBe(true);
+  await writeReminderSetting(user.id, false);
+  expect(await readReminderSetting('another-user')).toBe(true);
+
+  mockFetch.mockRejectedValueOnce(new Error('offline'));
+  await signOut();
+  expect(mockFetch.mock.calls[0][0]).toContain('/auth/logout');
+  expect(await getSession()).toBeNull();
+  expect(await getPendingInvite()).toBeNull();
+  expect(await AsyncStorage.getItem('lockin.pending-invite')).toBeNull();
+  expect(await readReminderSetting(user.id)).toBe(false);
 });
