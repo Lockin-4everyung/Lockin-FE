@@ -3,8 +3,7 @@ import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Keyboard, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
-import { useReminderPrompt } from '@/features/reminders';
+import { Alert, Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { serverNow } from '@/shared/api/client';
 import { errorMessage } from '@/shared/domain/errors';
 import { Button, Group, Row, Screen, Text, Toast, colors, radius, sessionColors } from '@/shared/ui';
@@ -29,7 +28,6 @@ type Props = { close: () => void; source?: Commitment };
 export function CommitmentForm({ close, source }: Props) {
   const edit = source?.effectiveStatus === 'cancelled' ? undefined : source;
   const client = useQueryClient();
-  const { offerReminder } = useReminderPrompt();
   const schedule = useQuery({ ...upcomingQuery, enabled: false });
   const now = +serverNow();
   const [initial] = useState(() => edit
@@ -54,7 +52,6 @@ export function CommitmentForm({ close, source }: Props) {
     if (edit) Toast('Đã lưu');
     else {
       router.push({ pathname: '/commitments/[id]', params: { id: result.id, sent: '1' } });
-      void offerReminder(result.startsAt);
     }
   }, !edit ? undefined : code => {
     if (code === 'VERSION_CONFLICT' || code === 'WINDOW_CLOSED') {
@@ -128,54 +125,56 @@ export function CommitmentForm({ close, source }: Props) {
   const action = edit ? 'Lưu' : stepTwo ? 'Tạo buổi học' : 'Tiếp tục';
   return (
     <Modal animationType="slide" onRequestClose={back}>
-      <Screen>
-        <Header title={title} onBack={back} cancel={!stepTwo} />
-        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} pointerEvents={send.busy ? 'none' : 'auto'}>
-          {!stepTwo && <>
-            <Text variant="secondaryStrong" style={{ marginBottom: 8 }}>Nội dung học</Text>
-            <Group>
-              <TextInput value={purpose} onChangeText={setPurpose} maxLength={200} multiline
-                accessibilityLabel="Nội dung học" placeholder="Ví dụ: Ôn Giải tích 2" placeholderTextColor={colors.placeholder}
-                style={styles.input} />
-            </Group>
-            <Group>
-              {fields.map(([field, label, value, error]) => (
-                <View key={field}>
-                  <Row onPress={() => pick(field)} separator={field !== 'end'} separatorInset={58}>
-                    <FieldIcon name={field === 'date' ? 'calendar' : 'time'} />
-                    <Text style={styles.grow}>{label}</Text>
-                    <Text style={{ backgroundColor: colors.neutralSoft, paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill }}>
-                      {value}
-                    </Text>
-                  </Row>
-                  {!!error && <Text variant="secondary" color="danger" style={{ marginHorizontal: 16, marginBottom: 10 }}>{error}</Text>}
-                </View>
-              ))}
-            </Group>
-            {!!overlap && <Text color="warning" variant="secondary" style={{ marginBottom: 16 }}>Trùng giờ với “{overlap.purpose}”</Text>}
-            <Group>
-              <Row><FieldIcon name="color-palette" /><Text>Màu</Text></Row>
-              <View style={{ flexDirection: 'row', paddingHorizontal: 8, paddingBottom: 12 }}>
-                {Object.values(sessionColors).map((value, i) => (
-                  <Pressable key={value} accessibilityRole="radio" accessibilityLabel={palette[i]} accessibilityState={{ checked: value === color }}
-                    style={{ flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 48 }} onPress={() => setColor(value)}>
-                    <View style={{ padding: 2, borderRadius: 20, borderWidth: 2, borderColor: color === value ? colors.primaryPressed : colors.surface }}>
-                      <View style={{ backgroundColor: value, width: 26, height: 26, borderRadius: 13 }} />
-                    </View>
-                  </Pressable>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <Screen>
+          <Header title={title} onBack={back} cancel={!stepTwo} />
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} pointerEvents={send.busy ? 'none' : 'auto'}>
+            {!stepTwo && <>
+              <Text variant="secondaryStrong" style={{ marginBottom: 8 }}>Nội dung học</Text>
+              <Group>
+                <TextInput value={purpose} onChangeText={setPurpose} maxLength={200} multiline
+                  accessibilityLabel="Nội dung học" placeholder="Ví dụ: Ôn Giải tích 2" placeholderTextColor={colors.placeholder}
+                  style={styles.input} />
+              </Group>
+              <Group>
+                {fields.map(([field, label, value, error]) => (
+                  <View key={field}>
+                    <Row onPress={() => pick(field)} separator={field !== 'end'} separatorInset={58}>
+                      <FieldIcon name={field === 'date' ? 'calendar' : 'time'} />
+                      <Text style={styles.grow}>{label}</Text>
+                      <Text style={{ backgroundColor: colors.neutralSoft, paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill }}>
+                        {value}
+                      </Text>
+                    </Row>
+                    {!!error && <Text variant="secondary" color="danger" style={{ marginHorizontal: 16, marginBottom: 10 }}>{error}</Text>}
+                  </View>
                 ))}
-              </View>
-            </Group>
-          </>}
-          {stepTwo && startError && <Text color="danger">{startError}. Quay lại để đổi giờ.</Text>}
-          {stepTwo && source && <Text color="warning" style={{ marginBottom: 12 }}>Kiểm tra lại danh sách trước khi mời nhé.</Text>}
-          {(stepTwo || edit) && <EmailList emails={emails} change={setEmails} />}
-        </ScrollView>
-        <View style={styles.footer}>
-          <Button title={send.busy ? 'Đang gửi…' : action} disabled={send.busy || !canSubmit} onPress={submit} />
-        </View>
-        {send.errorSheet}
-      </Screen>
+              </Group>
+              {!!overlap && <Text color="warning" variant="secondary" style={{ marginBottom: 16 }}>Trùng giờ với “{overlap.purpose}”</Text>}
+              <Group>
+                <Row><FieldIcon name="color-palette" /><Text>Màu</Text></Row>
+                <View style={{ flexDirection: 'row', paddingHorizontal: 8, paddingBottom: 12 }}>
+                  {Object.values(sessionColors).map((value, i) => (
+                    <Pressable key={value} accessibilityRole="radio" accessibilityLabel={palette[i]} accessibilityState={{ checked: value === color }}
+                      style={{ flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 48 }} onPress={() => setColor(value)}>
+                      <View style={{ padding: 2, borderRadius: 20, borderWidth: 2, borderColor: color === value ? colors.primaryPressed : colors.surface }}>
+                        <View style={{ backgroundColor: value, width: 26, height: 26, borderRadius: 13 }} />
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              </Group>
+            </>}
+            {stepTwo && startError && <Text color="danger">{startError}. Quay lại để đổi giờ.</Text>}
+            {stepTwo && source && <Text color="warning" style={{ marginBottom: 12 }}>Kiểm tra lại danh sách trước khi mời nhé.</Text>}
+            {(stepTwo || edit) && <EmailList emails={emails} change={setEmails} />}
+          </ScrollView>
+          <View style={styles.footer}>
+            <Button title={send.busy ? 'Đang gửi…' : action} disabled={send.busy || !canSubmit} onPress={submit} />
+          </View>
+          {send.errorSheet}
+        </Screen>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

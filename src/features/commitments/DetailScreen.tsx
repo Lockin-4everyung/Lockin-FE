@@ -5,6 +5,7 @@ import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, Share, View } from 'react-native';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useReminderPrompt } from '@/features/reminders';
 import { errorKind, errorMessage } from '@/shared/domain/errors';
 import { Badge, Button, Group, Row, Screen, Text, Toast, colors, radius, spacing } from '@/shared/ui';
 import { useOnline } from '@/shared/ui/OfflineBanner';
@@ -81,6 +82,7 @@ function InvitationRow({ item, onResend, separator }: {
 export function DetailScreen() {
   const { id, sent } = useLocalSearchParams<{ id: string; sent?: string }>();
   const [showSent, setShowSent] = useState(sent === '1');
+  const { offerReminder } = useReminderPrompt();
   const [form, setForm] = useState<Commitment>();
   const self = useAuth().session?.user.id;
   const enabled = useIsFocused() && !form;
@@ -242,7 +244,10 @@ export function DetailScreen() {
         })} />
       </View>}
       {!cancelled && me && <ParticipationActions id={id} member={me} start={start} end={end} now={now} />}
-      {showSent && creator && !cancelled && <SentSheet data={data} close={() => setShowSent(false)} />}
+      {showSent && creator && !cancelled && <SentSheet data={data} close={() => {
+        setShowSent(false);
+        void offerReminder(data.startsAt);
+      }} />}
       {form && <CommitmentForm source={form} close={() => setForm(undefined)} />}
       {cancel.errorSheet}
       {resend.errorSheet}

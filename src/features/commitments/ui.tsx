@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMutation } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiError } from '@/shared/api/client';
 import { errorKind, requestErrorMessage, retryable } from '@/shared/domain/errors';
@@ -40,14 +40,14 @@ export function Header({ title, onBack, cancel, action }: {
 export function Sheet({ children, close }: { children: ReactNode; close: () => void }) {
   return (
     <Modal transparent animationType="slide" onRequestClose={close}>
-      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Đóng" style={styles.grow} onPress={close} />
         <SafeAreaView edges={['bottom']} style={{ backgroundColor: colors.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '90%' }}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 16, padding: spacing.content }}>
             {children}
           </ScrollView>
         </SafeAreaView>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
