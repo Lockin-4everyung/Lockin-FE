@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { setStringAsync } from 'expo-clipboard';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, Share, View } from 'react-native';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useReminderPrompt } from '@/features/reminders';
 import { errorKind, errorMessage } from '@/shared/domain/errors';
@@ -18,7 +18,8 @@ import { dayLabel, fiveMinutes, invitees, time } from './domain';
 import { Attendance, MyResult, ParticipationActions, Result, Timer, useSessionTime } from './Participation';
 import { Header, Sheet, styles, useCommand } from './ui';
 
-const labels = { pending: 'Chưa trả lời', accepted: 'Đã nhận lời', declined: 'Đã từ chối', expired: 'Hết hạn', revoked: 'Đã thu hồi' };
+// The API returns declined for both a direct decline and withdrawal after a schedule change.
+const labels = { pending: 'Chưa trả lời', accepted: 'Đã nhận lời', declined: 'Không tham gia', expired: 'Hết hạn', revoked: 'Đã thu hồi' };
 
 async function share(url: string) {
   try {
@@ -84,11 +85,12 @@ export function DetailScreen() {
   const [showSent, setShowSent] = useState(sent === '1');
   const { offerReminder } = useReminderPrompt();
   const [form, setForm] = useState<Commitment>();
+  const [refreshing, setRefreshing] = useState(false);
   const self = useAuth().session?.user.id;
   const enabled = useIsFocused() && !form;
   const client = useQueryClient();
   const query = detailQuery(id);
-  const detail = useQuery({ ...query, enabled, refetchInterval: 15_000 });
+  const detail = useQuery({ ...query, enabled, staleTime: 0, refetchInterval: 15_000 });
   const data = detail.data;
   const guestKey = ['previous-invitations', id];
   const start = Date.parse(data?.startsAt ?? '');
@@ -118,6 +120,19 @@ export function DetailScreen() {
   });
   const online = useOnline();
   const slow = useSlowRequest(detail.isFetching && !data);
+  async function refresh() {
+    if (!online) {
+      Toast('Chưa có mạng');
+      return;
+    }
+    setRefreshing(true);
+    try {
+      await detail.refetch({ cancelRefetch: false });
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   useHomeOnBack();
   const back = () => router.canGoBack() ? router.back() : router.replace('/');
   const missing = errorKind(detail.error) === 'notFound';
@@ -173,7 +188,9 @@ export function DetailScreen() {
         <Pressable accessibilityRole="button" style={styles.link} disabled={busy} onPress={() => setForm(data)}>
           <Text color="primary" variant="bodyStrong">Sửa</Text>
         </Pressable>} />
-      <ScrollView showsVerticalScrollIndicator={false}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }} refreshControl={
+        <RefreshControl refreshing={refreshing && !detail.isPaused} onRefresh={() => void refresh()} />
+      }>
         <View style={{ padding: 16, gap: 6, borderRadius: radius.group, marginBottom: spacing.group,
           backgroundColor: cancelled ? colors.neutralSoft : colors.primarySoft }}>
           <Text variant="titleScreen">{data.purpose}</Text>

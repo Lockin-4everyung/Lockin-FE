@@ -115,8 +115,11 @@ export async function apiRequest<T>(path: string, options: Options = {}): Promis
   return send(session);
 }
 
-export async function warmUp() {
-  const { response, body } = await fetchJson(baseUrl + '/health');
-  if (!response.ok) throw responseError(response, body);
-  console.info('GET /health', response.status);
+let startupHealth: Promise<void> | undefined;
+
+export function warmUp() {
+  return startupHealth ??= fetchJson(baseUrl + '/health').then(({ response, body }) => {
+    if (!response.ok) throw responseError(response, body);
+    console.info('GET /health', response.status);
+  });
 }

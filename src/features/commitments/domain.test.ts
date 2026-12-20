@@ -1,5 +1,5 @@
 import { command } from './data';
-import { availableOutcome, checkInWindow, countdown, dayLabel, emailError, endAfter, initialTimes, moveStart, time } from './domain';
+import { availableOutcome, checkInWindow, countdown, dayLabel, emailError, endAfter, initialTimes, moveStart, onTimeCutoff, time } from './domain';
 
 jest.mock('@/shared/api/client', () => ({
   createIdempotencyKey: jest.fn().mockReturnValueOnce('first').mockReturnValueOnce('next'),
@@ -16,6 +16,15 @@ test('check-in opens five minutes before start, includes the deadline and exclud
   expect(checkInWindow(start, end, end - 1)).toBe('late');
   expect(checkInWindow(start, end, end)).toBe('ended');
   expect(countdown(end - start - 15 * 60_000)).toBe('1:15:00');
+});
+
+test('the on-time cutoff shown for a short session is its end, which is excluded from check-in', () => {
+  const shortStart = Date.parse('2026-11-12T22:09:00+07:00');
+  const shortEnd = Date.parse('2026-11-12T22:11:00+07:00');
+  expect(time(onTimeCutoff(shortStart, shortEnd))).toBe('22:11');
+  expect(checkInWindow(shortStart, shortEnd, shortEnd - 1)).toBe('on_time');
+  expect(checkInWindow(shortStart, shortEnd, shortEnd)).toBe('ended');
+  expect(onTimeCutoff(start, end)).toBe(start + 300_000);
 });
 
 test('only a checked-in member without an outcome may report once, on the correct side of end', () => {

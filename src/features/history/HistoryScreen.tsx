@@ -83,7 +83,7 @@ export function HistoryScreen() {
             return (
               <Pressable key={option.label} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setFilter(option.value)}
                 style={[styles.chip, selected && styles.activeChip]}>
-                <Text variant="secondary" color={selected ? 'onPrimary' : 'text'} numberOfLines={1}>{option.label}</Text>
+                <Text variant="secondary" color={selected ? 'onPrimary' : 'text'}>{option.label}</Text>
               </Pressable>
             );
           })}
@@ -119,7 +119,7 @@ const styles = StyleSheet.create({
   search: { backgroundColor: colors.neutralSoft, borderRadius: radius.group, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, minHeight: spacing.touch, gap: 8 },
   input: { ...typography.secondary, flex: 1, color: colors.text, paddingVertical: 10, paddingRight: 12, minHeight: spacing.touch },
   clear: { minWidth: spacing.touch, minHeight: spacing.touch, alignItems: 'center', justifyContent: 'center' },
-  filters: { flexDirection: 'row', gap: 8 },
-  chip: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, minHeight: spacing.touch, borderRadius: radius.pill, backgroundColor: colors.neutralSoft },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, minHeight: spacing.touch, borderRadius: radius.pill, backgroundColor: colors.neutralSoft },
   activeChip: { backgroundColor: colors.primary },
 });

@@ -5,7 +5,7 @@ import { serverNow } from '@/shared/api/client';
 import { errorMessage } from '@/shared/domain/errors';
 import { Badge, Button, Group, Row, Text, Toast, colors } from '@/shared/ui';
 import { checkIn, detailQuery, reportOutcome, type Commitment, type Member, type Outcome } from './data';
-import { availableOutcome, checkInWindow, countdown, fiveMinutes, time } from './domain';
+import { availableOutcome, checkInWindow, countdown, fiveMinutes, onTimeCutoff, time } from './domain';
 import { Sheet, styles, useCommand } from './ui';
 
 export function useSessionTime(enabled: boolean, start: number, end: number) {
@@ -18,8 +18,8 @@ export function useSessionTime(enabled: boolean, start: number, end: number) {
     const delay = remaining > 2 * fiveMinutes ? remaining - 2 * fiveMinutes
       : remaining > 0 ? (remaining - 1) % 60_000 + 1 : (end - now - 1) % 1000 + 1;
     // The last millisecond of the on-time window still counts as on time.
-    const late = start + fiveMinutes + 1 - now;
-    const timer = setTimeout(() => tick(n => n + 1), Math.min(delay, late > 0 ? late : Infinity, 86_400_000));
+    const boundary = Math.min(onTimeCutoff(start, end) + 1, end) - now;
+    const timer = setTimeout(() => tick(n => n + 1), Math.min(delay, boundary > 0 ? boundary : Infinity, 86_400_000));
     return () => clearTimeout(timer);
   }, [enabled, focused, start, end, now]);
   return now;
@@ -102,7 +102,7 @@ export function ParticipationActions({ id, member, start, end, now }: Props) {
       {send.busy ? <Button title="Đang gửi…" loading loadingTitle="Đang gửi…" />
         : needsCheckIn && <>
           {window === 'on_time' && <Text variant="secondaryStrong" color="primary" style={{ textAlign: 'center' }}>
-            Đúng giờ đến {time(start + fiveMinutes)}
+            Đúng giờ đến {time(onTimeCutoff(start, end))}
           </Text>}
           <Button disabled={window === 'early'} variant={window === 'late' ? 'warning' : 'primary'}
             title={window === 'early' ? 'Điểm danh lúc ' + time(start - fiveMinutes) : window === 'late' ? 'Điểm danh · Trễ' : 'Điểm danh'}

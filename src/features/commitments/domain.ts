@@ -11,10 +11,14 @@ export const time = (value: string | number) => localDate(value).toISOString().s
 
 export const fiveMinutes = 300_000;
 
+export function onTimeCutoff(start: number, end: number) {
+  return Math.min(start + fiveMinutes, end);
+}
+
 export function checkInWindow(start: number, end: number, now: number) {
   if (now >= end) return 'ended';
   if (now < start - fiveMinutes) return 'early';
-  return now <= start + fiveMinutes ? 'on_time' : 'late';
+  return now <= onTimeCutoff(start, end) ? 'on_time' : 'late';
 }
 
 export function availableOutcome(member: Pick<Member, 'checkIn' | 'outcome'>, end: number, now: number): Outcome | null {

@@ -1,18 +1,20 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQuery } from '@tanstack/react-query';
 import { router, useIsFocused } from 'expo-router';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
 import { parseInviteToken } from '@/features/invitations';
 import { serverNow } from '@/shared/api/client';
 import { Badge, Button, Group, Row, Screen, Text, Toast, colors, radius, sessionColors, spacing } from '@/shared/ui';
 import { useOnline } from '@/shared/ui/OfflineBanner';
+import { RequestFeedback } from '@/shared/ui/RequestFeedback';
 import { EmptyState, ErrorState, LoadingState } from '@/shared/ui/StateView';
-import { useSlowRequest } from '@/shared/ui/useRequest';
+import { SlowWarmupContext, useSlowRequest } from '@/shared/ui/useRequest';
 import { detailQuery, listPendingInvitations, listSchedule, upcomingQuery, type ScheduleItem } from '../commitments/data';
 import { dayKey, dayLabel, time } from '../commitments/domain';
 import { CommitmentForm } from '../commitments/CommitmentForm';
 import { Sheet, styles } from '../commitments/ui';
+import { isScheduleEmpty } from './domain';
 
 function Creator({ item }: { item: ScheduleItem }) {
   const detail = useQuery({ ...detailQuery(item.id), staleTime: 300_000 });
@@ -87,6 +89,8 @@ export function ScheduleScreen() {
   // Offline queries pause instead of failing, so a first load without cache shows the error state too.
   const failed = !loaded && !upcoming.isFetching && (upcoming.isError || upcoming.isPaused || !online);
   const slow = useSlowRequest(upcoming.isFetching);
+  const awaitingData = queries.some(q => !q.data && q.isFetching);
+  const wakingUp = useContext(SlowWarmupContext) && awaitingData;
   const refresh = () => {
     if (!online) Toast('Chưa có mạng');
     // Keep an in-flight request instead of starting a second one while the server wakes up.
@@ -116,6 +120,7 @@ export function ScheduleScreen() {
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }} refreshControl={
         <RefreshControl refreshing={queries.some(q => q.isRefetching)} onRefresh={refresh} />
       }>
+        {wakingUp && <RequestFeedback wakingUp />}
         {loaded && stale && <Pressable onPress={refresh} accessibilityRole="button" style={{ paddingBottom: spacing.group }}>
           <Text color="warning">{updated ? 'Chưa cập nhật từ ' + time(updated) : 'Không tải được lịch. Chạm để thử lại.'}</Text>
         </Pressable>}
@@ -123,13 +128,14 @@ export function ScheduleScreen() {
           {invitations.map((item, index) => <Entry key={item.id} item={item}
             separator={index < invitations.length - 1} onPress={() => setModal('invite')} />)}
         </Group>}
-        {loaded && slow && <Text variant="secondary" color="textMuted" style={{ paddingBottom: spacing.group }}>Đang kết nối máy chủ…</Text>}
+        {loaded && slow && !wakingUp && <Text variant="secondary" color="textMuted" style={{ paddingBottom: spacing.group }}>Đang kết nối máy chủ…</Text>}
         {Array.from(days, ([day, group]) => <Group key={day} title={dayLabel(group[0].startsAt, now)}>
           {group.map((item, index) => <Entry key={item.id} item={item} separator={index < group.length - 1}
             onPress={() => router.push({ pathname: '/commitments/[id]', params: { id: item.id } })} />)}
         </Group>)}
-        {!loaded ? failed ? <ErrorState error={upcoming.error} offline={!online} onRetry={refresh} /> : <LoadingState slow={slow} />
-          : !items.length && <EmptyState icon="calendar-outline" title="Chưa có buổi học nào"
+        {!loaded || (awaitingData && !items.length && !invitations.length)
+          ? failed ? <ErrorState error={upcoming.error} offline={!online} onRetry={refresh} /> : <LoadingState slow={slow && !wakingUp} />
+          : isScheduleEmpty(cancelled.data ? items.length : undefined, pending.data?.items.length) && <EmptyState icon="calendar-outline" title="Chưa có buổi học nào"
             description="Tạo buổi học rồi mời bạn bè cùng học." action={{ title: 'Tạo buổi học', onPress: create }} />}
       </ScrollView>
       {modal === 'invite' && <InviteLink close={close} />}

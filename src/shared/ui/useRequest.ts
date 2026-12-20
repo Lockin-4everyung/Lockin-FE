@@ -1,17 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useEffect, useRef, useState } from 'react';
 import { requestErrorMessage } from '@/shared/domain/errors';
 
-export function useSlowRequest(pending: boolean) {
+export const SlowWarmupContext = createContext(false);
+
+export function useSlowRequest(pending: boolean, delayMs = 5_000) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (!pending) return;
     // A sleeping Render instance takes 30–60 s to answer, say so after a few seconds.
-    const timer = setTimeout(() => setSlow(true), 5_000);
+    const timer = setTimeout(() => setSlow(true), delayMs);
     return () => {
       clearTimeout(timer);
       setSlow(false);
     };
-  }, [pending]);
+  }, [pending, delayMs]);
   return pending && slow;
 }
 

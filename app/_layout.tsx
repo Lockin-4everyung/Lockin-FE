@@ -11,13 +11,14 @@ import { isRunningInExpoGo } from 'expo';
 import { Stack, router } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { warmUp } from '@/shared/api/client';
 import { AuthProvider, useAuth } from '@/features/auth/AuthContext';
 import { ReminderProvider } from '@/features/reminders/ReminderProvider';
 import { ensureReminderChannel } from '@/features/reminders/notifications';
 import { colors } from '@/shared/ui/theme';
+import { SlowWarmupContext, useSlowRequest } from '@/shared/ui/useRequest';
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -31,11 +32,13 @@ onlineManager.setEventListener(setOnline =>
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
+  const [warmingUp, setWarmingUp] = useState(true);
+  const slowWarmup = useSlowRequest(warmingUp, 3_000);
 
   useEffect(() => {
     focusManager.setFocused(AppState.currentState === 'active');
     const subscription = AppState.addEventListener('change', state => focusManager.setFocused(state === 'active'));
-    void warmUp().catch(() => undefined);
+    void warmUp().catch(() => undefined).finally(() => setWarmingUp(false));
     if (Platform.OS === 'android' && !isRunningInExpoGo()) {
       void ensureReminderChannel().catch(error => console.warn('Không thể tạo kênh nhắc giờ học', error));
     }
@@ -51,7 +54,9 @@ export default function RootLayout() {
       <StatusBar style="dark" />
       <AuthProvider>
         <ReminderProvider>
-          <RootNavigator />
+          <SlowWarmupContext.Provider value={slowWarmup}>
+            <RootNavigator />
+          </SlowWarmupContext.Provider>
         </ReminderProvider>
       </AuthProvider>
     </QueryClientProvider>

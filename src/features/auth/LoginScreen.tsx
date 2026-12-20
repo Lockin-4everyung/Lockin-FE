@@ -1,12 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { normalizeUser } from '@/features/users/normalizeUser';
 import { DisplayNameForm } from '@/features/users/DisplayNameForm';
 import { Button, Screen, Text, colors, spacing } from '@/shared/ui';
 import { TextField } from '@/shared/ui/TextField';
 import { RequestFeedback } from '@/shared/ui/RequestFeedback';
-import { useRequest } from '@/shared/ui/useRequest';
+import { SlowWarmupContext, useRequest } from '@/shared/ui/useRequest';
 import { useAuth } from './AuthContext';
 import { OtpInput } from './OtpInput';
 import { requestOtp, verifyOtp } from './repository';
@@ -29,6 +29,7 @@ function LoginFlow() {
   const [remaining, setRemaining] = useState(0);
   const [activity, setActivity] = useState<'send' | 'verify'>('send');
   const request = useRequest();
+  const wakingUp = useContext(SlowWarmupContext);
   const { clearError } = request;
   const otpInput = useRef<ComponentRef<typeof TextInput>>(null);
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
@@ -156,7 +157,7 @@ function LoginFlow() {
               />
               {email.length > 0 && !validEmail && <Text variant="secondary" color="danger">Email chưa đúng định dạng</Text>}
             </View>
-            <RequestFeedback error={request.error} slow={request.slow} />
+            <RequestFeedback error={request.error} slow={request.slow} wakingUp={wakingUp} />
             <Button title="Tiếp tục" loadingTitle="Đang gửi…" loading={request.pending} disabled={!validEmail} onPress={sendCode} />
           </>
         )}

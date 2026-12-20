@@ -1,4 +1,4 @@
-import { apiRequest, createIdempotencyKey, serverNow } from './client';
+import { apiRequest, createIdempotencyKey, serverNow, warmUp } from './client';
 import { clearAll, getSession, onSessionCleared, saveSession, updateSessionUser } from '../storage/session';
 import type { components } from './schema';
 import { requestOtp, verifyOtp } from '@/features/auth/repository';
@@ -80,6 +80,15 @@ beforeEach(async () => {
 afterEach(() => {
   global.fetch = originalFetch;
   jest.restoreAllMocks();
+});
+
+test('startup shares one unauthenticated health request across layout mounts', async () => {
+  mockFetch.mockResolvedValue(reply(200, { status: 'ok' }));
+  jest.spyOn(console, 'info').mockImplementation(() => undefined);
+  await Promise.all([warmUp(), warmUp()]);
+  await warmUp();
+  expect(mockFetch).toHaveBeenCalledTimes(1);
+  expect(mockFetch).toHaveBeenCalledWith('https://api.example.test/health', { signal: expect.anything() });
 });
 
 test('concurrent 401s share refresh and retry with the rotated token', async () => {
