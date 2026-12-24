@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { setStringAsync } from 'expo-clipboard';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
@@ -14,7 +14,7 @@ import { useHomeOnBack } from '@/shared/ui/useHomeOnBack';
 import { useSlowRequest } from '@/shared/ui/useRequest';
 import { CommitmentForm } from './CommitmentForm';
 import { cancelCommitment, detailQuery, resendInvitation, withdraw, type Commitment, type Invitation } from './data';
-import { dayLabel, fiveMinutes, invitees, time } from './domain';
+import { dayLabel, fiveMinutes, invitees, participantEntries, time } from './domain';
 import { Attendance, MyResult, ParticipationActions, Result, Timer, useSessionTime } from './Participation';
 import { Header, Sheet, styles, useCommand } from './ui';
 
@@ -90,7 +90,7 @@ export function DetailScreen() {
   const enabled = useIsFocused() && !form;
   const client = useQueryClient();
   const query = detailQuery(id);
-  const detail = useQuery({ ...query, enabled, staleTime: 0, refetchInterval: 15_000 });
+  const detail = useQuery({ ...query, enabled, staleTime: 0, refetchInterval: 15_000, placeholderData: keepPreviousData });
   const data = detail.data;
   const guestKey = ['previous-invitations', id];
   const start = Date.parse(data?.startsAt ?? '');
@@ -165,6 +165,7 @@ export function DetailScreen() {
   const invitations = guests.filter(i => i.effectiveStatus !== 'accepted');
   const count = data.roster.filter(m => m.checkIn).length;
   const roster = ended ? data.roster.filter(m => m !== me) : data.roster;
+  const entries = participantEntries(roster, cancelled ? [] : invitations);
   const busy = cancel.busy || resend.busy || leave.busy;
   // The API allows leaving only after the creator changed the time, before the session starts.
   const canLeave = !creator && !!me && !cancelled && !!data.scheduleChangedAt && now < start;
@@ -214,11 +215,23 @@ export function DetailScreen() {
               : creator && !cancelled && <Text variant="secondary" color="textMuted">{data.roster.length}/{guests.length + 1} đã nhận lời</Text>}
           </View>
           <Group>
-            {roster.map((member, index) => {
+            {entries.map((entry, index) => {
+              const separator = index < entries.length - 1;
+              if (entry.kind === 'invitation') {
+                const item = entry.invitation;
+                return (
+                  <InvitationRow key={entry.key} item={item} separator={separator}
+                    onResend={busy ? undefined : () => resend.submit(async key => {
+                      await resendInvitation(id, item.id, key);
+                      return item.targetEmail;
+                    })} />
+                );
+              }
+              const member = entry.member;
               const name = member.displayName || (member.role === 'creator' ? 'Người tạo' : 'Thành viên');
               const initials = name.split(/\s+/).slice(-2).map(word => word[0]).join('').toUpperCase();
               return (
-                <Row key={member.membershipId} separator={index < roster.length - 1 || !!invitations.length} separatorInset={62}>
+                <Row key={entry.key} separator={separator} separatorInset={62}>
                   <View style={[styles.avatar, { backgroundColor: colors.primarySoft }]}><Text color="primary" variant="secondaryStrong">{initials}</Text></View>
                   <View style={{ flex: 1, marginLeft: 10, gap: 3 }}>
                     <Text>{name}{member.userId === self ? ' (bạn)' : ''}</Text>
@@ -230,11 +243,6 @@ export function DetailScreen() {
                 </Row>
               );
             })}
-            {!cancelled && invitations.map((item, i) => <InvitationRow key={item.id} item={item} separator={i < invitations.length - 1}
-              onResend={busy ? undefined : () => resend.submit(async key => {
-                await resendInvitation(id, item.id, key);
-                return item.targetEmail;
-              })} />)}
           </Group>
         </>}
         {(url || editable) && <Group>
