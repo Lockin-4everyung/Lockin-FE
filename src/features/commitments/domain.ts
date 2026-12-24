@@ -1,4 +1,4 @@
-import type { Commitment, Create, Member, Outcome, Update } from './data';
+import type { Commitment, Create, Invitation, Member, Outcome, Update } from './data';
 
 export const timezone = 'Asia/Ho_Chi_Minh';
 const hour = 3_600_000;
@@ -67,6 +67,24 @@ export function emailError(email: string, emails: string[], self: string) {
 
 export function invitees(source: Commitment) {
   return source.invitations?.filter(i => i.effectiveStatus !== 'revoked') ?? [];
+}
+
+export type ParticipantEntry =
+  | { key: string; kind: 'member'; member: Member }
+  | { key: string; kind: 'invitation'; invitation: Invitation };
+
+/**
+ * Keeps a stable `membershipId` React key across the pending -> accepted transition
+ * so an invitee row updates in-place instead of unmounting and remounting.
+ */
+export function participantEntries(roster: Member[], pendingInvitations: Invitation[]): ParticipantEntry[] {
+  const rosterIds = new Set(roster.map(m => m.membershipId));
+  return [
+    ...roster.map(member => ({ key: member.membershipId, kind: 'member' as const, member })),
+    ...pendingInvitations
+      .filter(invitation => !rosterIds.has(invitation.membershipId))
+      .map(invitation => ({ key: invitation.membershipId, kind: 'invitation' as const, invitation })),
+  ];
 }
 
 export function changes(source: Commitment, next: Create): Update {

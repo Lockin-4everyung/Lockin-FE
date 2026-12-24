@@ -1,5 +1,5 @@
 import { command } from './data';
-import { availableOutcome, checkInWindow, countdown, dayLabel, emailError, endAfter, initialTimes, moveStart, onTimeCutoff, time } from './domain';
+import { availableOutcome, checkInWindow, countdown, dayLabel, emailError, endAfter, initialTimes, moveStart, onTimeCutoff, participantEntries, time } from './domain';
 
 jest.mock('@/shared/api/client', () => ({
   createIdempotencyKey: jest.fn().mockReturnValueOnce('first').mockReturnValueOnce('next'),
@@ -73,4 +73,21 @@ test('an end time earlier than the start crosses midnight to the next day', () =
   // Same clock time as the start keeps the "end must be after start" error.
   expect(endAfter(late, pick('22:00'))).toBe(late);
   expect(endAfter(start, end)).toBe(end);
+});
+
+test('participantEntries preserves the same membershipId key when an invitee accepts', () => {
+  const creator = { membershipId: 'm-1', userId: 'u-1', displayName: 'Minh', role: 'creator' as const };
+  const pendingInvite = {
+    id: 'inv-2',
+    membershipId: 'm-2',
+    targetEmail: 'friend@hcmut.edu.vn',
+    effectiveStatus: 'pending' as const,
+    expiresAt: '2026-12-24T10:00:00Z',
+  };
+  const before = participantEntries([creator], [pendingInvite]);
+  expect(before.map(e => [e.key, e.kind])).toEqual([['m-1', 'member'], ['m-2', 'invitation']]);
+
+  const acceptedMember = { membershipId: 'm-2', userId: 'u-2', displayName: 'Huy', role: 'invitee' as const };
+  const after = participantEntries([creator, acceptedMember], [pendingInvite]);
+  expect(after.map(e => [e.key, e.kind])).toEqual([['m-1', 'member'], ['m-2', 'member']]);
 });
